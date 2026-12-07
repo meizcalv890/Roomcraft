@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:roomcraft/features/editor/editor_screen.dart';
 import 'package:roomcraft/features/editor/furniture_item.dart';
 import 'package:roomcraft/features/editor/room_3d_screen.dart';
+import 'package:roomcraft/features/editor/room_canvas.dart';
 import 'package:roomcraft/features/editor/room_path.dart';
 import 'package:roomcraft/features/editor/room_project_draft.dart';
 
@@ -66,6 +68,34 @@ void main() {
     );
     await tester.pump();
 
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('editor mengganti 2D dan 3D di layar yang sama', (tester) async {
+    final project = RoomProjectDraft(
+      name: 'Toggle',
+      widthCm: 300,
+      lengthCm: 400,
+      roomType: 'Bedroom',
+    );
+
+    await tester.pumpWidget(MaterialApp(home: EditorScreen(project: project)));
+    await tester.pump();
+
+    expect(find.byType(RoomCanvas), findsOneWidget);
+    expect(find.byType(Room3DView), findsNothing);
+
+    await tester.tap(find.text('3D'));
+    await tester.pump();
+
+    expect(find.byType(Room3DView), findsOneWidget);
+    expect(find.byType(RoomCanvas), findsNothing);
+
+    await tester.tap(find.text('2D'));
+    await tester.pump();
+
+    expect(find.byType(RoomCanvas), findsOneWidget);
+    expect(find.byType(Room3DView), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

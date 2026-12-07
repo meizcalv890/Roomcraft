@@ -13,7 +13,6 @@ import '../../core/l10n/pro_strings.dart';
 import '../../core/l10n/pro_view_strings.dart';
 import '../../core/l10n/shape_strings.dart';
 import '../../core/l10n/surface_strings.dart';
-import '../../core/l10n/view3d_strings.dart';
 import '../../core/storage/roomcraft_storage.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/id_generator.dart';
@@ -55,6 +54,9 @@ class _EditorScreenState extends State<EditorScreen>
   bool _isExporting = false;
 
   bool _showGrid = true;
+
+  /// false = denah 2D, true = tampilan 3D yang bisa disunting.
+  bool _is3D = false;
 
   /// Jarak snap dalam cm. 0 berarti snap dimatikan.
   double _snapCm = 5;
@@ -605,18 +607,6 @@ class _EditorScreenState extends State<EditorScreen>
     _scheduleSave();
   }
 
-  /// Membuka tampilan 3D dengan furnitur dan dinding terkini. // FINISH
-  void _open3D() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => Room3DScreen(
-          project: widget.project.copyWith(surfaces: _currentSurfaces),
-          items: List<FurnitureItem>.of(_items),
-        ),
-      ),
-    );
-  }
-
   void _openCutList() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -959,11 +949,6 @@ class _EditorScreenState extends State<EditorScreen>
         titleSpacing: 0,
         actions: [
           IconButton(
-            tooltip: s.view3dTooltip,
-            onPressed: _open3D,
-            icon: const Icon(Icons.view_in_ar_outlined),
-          ),
-          IconButton(
             tooltip: s.editShapeTooltip,
             onPressed: _editRoomShape,
             icon: const Icon(Icons.architecture),
@@ -1048,21 +1033,24 @@ class _EditorScreenState extends State<EditorScreen>
                 ),
                 const LanguageMenuButton(compact: true),
                 const SizedBox(width: 4),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.sand,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    s.plan2d,
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.forest,
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('2D')),
+                    ButtonSegment(value: true, label: Text('3D')),
+                  ],
+                  selected: {_is3D},
+                  onSelectionChanged: (value) {
+                    if (_is3D == value.first) return;
+
+                    _endDrag();
+                    setState(() => _is3D = value.first);
+                  },
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: WidgetStatePropertyAll(
+                      TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
                     ),
                   ),
                 ),
@@ -1084,6 +1072,7 @@ class _EditorScreenState extends State<EditorScreen>
             ),
             _GridControls(
               showGrid: _showGrid,
+              showGridControl: !_is3D,
               snapCm: _snapCm,
               snapObjects: _snapObjects,
               canUndo: _undo.isNotEmpty,
@@ -1099,34 +1088,49 @@ class _EditorScreenState extends State<EditorScreen>
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: Container(
-                      margin: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-                      clipBehavior: Clip.antiAlias,
-                      decoration: BoxDecoration(
-                        color: AppColors.canvas,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.line),
-                      ),
-                      child: RoomCanvas(
-                        widthCm: widget.project.widthCm,
-                        lengthCm: widget.project.lengthCm,
-                        roomPoints: _roomPoints,
-                        items: [
-                          ..._items,
-                          for (final wall in wallPrints) wall.item,
-                        ],
-                        selectedId: _selectedId,
-                        showGrid: _showGrid,
-                        onSelect: (id) => setState(
-                          () => _selectedId = isWallFootprintId(id) ? null : id,
-                        ),
-                        onMove: (id, dx, dy) {
-                          if (isWallFootprintId(id)) return;
-                          _moveFurniture(id, dx, dy);
-                        },
-                        onMoveEnd: _endDrag,
-                      ),
-                    ),
+                    child: _is3D
+                        ? Room3DView(
+                            project: widget.project.copyWith(
+                              surfaces: _currentSurfaces,
+                            ),
+                            items: List<FurnitureItem>.of(_items),
+                            selectedId: _selectedId,
+                            onSelect: (id) =>
+                                setState(() => _selectedId = id),
+                            onMove: _moveFurniture,
+                            onMoveEnd: _endDrag,
+                            compact: true,
+                          )
+                        : Container(
+                            margin: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                            clipBehavior: Clip.antiAlias,
+                            decoration: BoxDecoration(
+                              color: AppColors.canvas,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(color: AppColors.line),
+                            ),
+                            child: RoomCanvas(
+                              widthCm: widget.project.widthCm,
+                              lengthCm: widget.project.lengthCm,
+                              roomPoints: _roomPoints,
+                              items: [
+                                ..._items,
+                                for (final wall in wallPrints) wall.item,
+                              ],
+                              selectedId: _selectedId,
+                              showGrid: _showGrid,
+                              onSelect: (id) => setState(
+                                () => _selectedId = isWallFootprintId(id)
+                                    ? null
+                                    : id,
+                              ),
+                              onMove: (id, dx, dy) {
+                                if (isWallFootprintId(id)) return;
+                                _moveFurniture(id, dx, dy);
+                              },
+                              onMoveEnd: _endDrag,
+                            ),
+                          ),
                   ),
                   if (warnings.isNotEmpty)
                     Positioned(
@@ -1275,6 +1279,7 @@ class _Metric extends StatelessWidget {
 class _GridControls extends StatelessWidget {
   const _GridControls({
     required this.showGrid,
+    this.showGridControl = true,
     required this.snapCm,
     required this.snapObjects,
     required this.canUndo,
@@ -1287,6 +1292,7 @@ class _GridControls extends StatelessWidget {
   });
 
   final bool showGrid;
+  final bool showGridControl;
   final double snapCm;
   final bool snapObjects;
   final bool canUndo;
@@ -1321,15 +1327,17 @@ class _GridControls extends StatelessWidget {
               onPressed: canRedo ? onRedo : null,
               icon: const Icon(Icons.redo),
             ),
-            const SizedBox(width: 4),
-            FilterChip(
-              avatar: const Icon(Icons.grid_4x4, size: 16),
-              label: Text(s.grid),
-              selected: showGrid,
-              visualDensity: VisualDensity.compact,
-              onSelected: (_) => onToggleGrid(),
-            ),
-            const SizedBox(width: 6),
+            if (showGridControl) ...[
+              const SizedBox(width: 4),
+              FilterChip(
+                avatar: const Icon(Icons.grid_4x4, size: 16),
+                label: Text(s.grid),
+                selected: showGrid,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => onToggleGrid(),
+              ),
+              const SizedBox(width: 6),
+            ],
             FilterChip(
               avatar: const Icon(Icons.filter_center_focus, size: 16),
               label: Text(s.snapObjects),

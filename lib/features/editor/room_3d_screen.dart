@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -63,6 +64,7 @@ class _ItemModel {
   const _ItemModel(
     this.faces,
     this.center, {
+    this.id,
     this.hostNormal,
     this.hostPoint,
     this.isMesh = false,
@@ -72,6 +74,9 @@ class _ItemModel {
   /// Sisi samping lebih dulu, bidang atas terakhir.
   final List<_Face> faces;
   final _V3 center;
+
+  /// Id furnitur lantai; null untuk objek yang menempel di dinding.
+  final String? id;
 
   /// Hanya untuk objek dinding: normal sisi dalam dinding penampungnya dan
   /// satu titik di dinding itu. Dipakai agar objek ikut tersembunyi bersama
@@ -228,6 +233,7 @@ _ItemModel _meshModel(FurnitureItem item, FurnitureModel model) {
       h / 2,
       item.yCm + item.effectiveLengthCm / 2,
     ),
+    id: item.id,
     isMesh: true,
     faceCenters: centers,
   );
@@ -435,6 +441,7 @@ class _Scene {
             h / 2,
             item.yCm + item.effectiveLengthCm / 2,
           ),
+          id: item.id,
         ),
       );
     }
@@ -514,26 +521,43 @@ class _Camera {
 }
 
 // ----------------------------------------------------------------------
-// Layar
+// Widget 3D
 // ----------------------------------------------------------------------
 
-/// Tampilan 3D ruangan dan furniturnya. Putar dengan menarik, zoom dengan
-/// mencubit atau scroll, ketuk dua kali untuk mengembalikan sudut pandang.
-/// Dinding yang dihubungkan ke sisi denah menampilkan objek, pintu, dan
-/// jendelanya.
-class Room3DScreen extends StatefulWidget {
-  const Room3DScreen({super.key, required this.project, required this.items});
+/// Tampilan 3D ruangan dan furniturnya. Putar dengan menarik area kosong,
+/// zoom dengan mencubit atau scroll, ketuk dua kali untuk mengembalikan sudut
+/// pandang. Jika [onMove] diberikan, furnitur bisa diketuk untuk dipilih dan
+/// digeser langsung di lantai 3D.
+class Room3DView extends StatefulWidget {
+  const Room3DView({
+    super.key,
+    required this.project,
+    required this.items,
+    this.selectedId,
+    this.onSelect,
+    this.onMove,
+    this.onMoveEnd,
+    this.compact = false,
+  });
 
   final RoomProjectDraft project;
 
   /// Furnitur terkini di editor (bisa lebih baru daripada yang tersimpan).
   final List<FurnitureItem> items;
 
+  final String? selectedId;
+  final ValueChanged<String?>? onSelect;
+  final void Function(String id, double dxCm, double dyCm)? onMove;
+  final VoidCallback? onMoveEnd;
+
+  /// Mode ringkas untuk disematkan di editor: tanpa slider tinggi dinding.
+  final bool compact;
+
   @override
-  State<Room3DScreen> createState() => _Room3DScreenState();
+  State<Room3DView> createState() => _Room3DViewState();
 }
 
-class _Room3DScreenState extends State<Room3DScreen> {
+class _Room3DViewState extends State<Room3DView> {
   static const double _defaultYaw = 0.6;
   static const double _defaultPitch = 0.62;
 
@@ -548,6 +572,8 @@ class _Room3DScreenState extends State<Room3DScreen> {
   late final List<RoomPoint> _roomPoints;
   late _Scene _scene;
 
+  String? _dragId;
+
   double get _diag {
     final w = widget.project.widthCm;
     final l = widget.project.lengthCm;
@@ -559,12 +585,44 @@ class _Room3DScreenState extends State<Room3DScreen> {
   double get _maxDistance => math.max(400, _diag * 6);
   double get _defaultDistance => math.max(300, _diag * 1.5);
 
+  _V3 get _target => _V3(
+    widget.project.widthCm / 2,
+    _wallHeight / 4,
+    widget.project.lengthCm / 2,
+  );
+
+  FurnitureItem? get _selectedItem {
+    for (final item in widget.items) {
+      if (item.id == widget.selectedId) return item;
+    }
+
+    return null;
+  }
+
   @override
   void initState() {
     super.initState();
 
     _roomPoints = widget.project.effectiveRoomPoints;
     _distance = _defaultDistance;
+    _rebuildScene();
+  }
+
+  @override
+  void didUpdateWidget(covariant Room3DView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    final surfacesChanged = !identical(
+      oldWidget.project.surfaces,
+      widget.project.surfaces,
+    );
+
+    if (surfacesChanged || !listEquals(oldWidget.items, widget.items)) {
+      _rebuildScene();
+    }
+  }
+
+  void _rebuildScene() {
     _scene = _Scene.build(
       widget.project,
       _roomPoints,
@@ -596,15 +654,254 @@ class _Room3DScreenState extends State<Room3DScreen> {
     });
   }
 
+  _Camera _camera(Size size) {
+    return _Camera(_target, _yaw, _pitch, _distance, size);
+  }
+
+  /// Mengembalikan id furnitur paling depan yang terlihat di titik [point].
+  String? _hitTest(Offset point, Size size) {
+    final cam = _camera(size);
+
+    final order = List<_ItemModel>.of(_scene.items)
+      ..sort(
+        (a, b) => (cam.pos - a.center).length.compareTo(
+          (cam.pos - b.center).length,
+        ),
+      );
+
+    for (final item in order) {
+      final id = item.id;
+
+      if (id == null) continue;
+
+      for (final face in item.faces) {
+        final points = <Offset>[];
+        var visible = true;
+
+        for (final p in face.points) {
+          final projected = cam.project(p);
+
+          if (projected == null) {
+            visible = false;
+            break;
+          }
+
+          points.add(projected);
+        }
+
+        if (!visible) continue;
+
+        if ((Path()..addPolygon(points, true)).contains(point)) return id;
+      }
+    }
+
+    return null;
+  }
+
+  void _handleTap(TapUpDetails details, Size size) {
+    widget.onSelect?.call(_hitTest(details.localPosition, size));
+  }
+
+  void _handleScaleStart(ScaleStartDetails details, Size size) {
+    _startDistance = _distance;
+
+    _dragId = widget.onMove == null
+        ? null
+        : _hitTest(details.localFocalPoint, size);
+
+    if (_dragId != null) widget.onSelect?.call(_dragId);
+  }
+
+  void _handleScaleUpdate(ScaleUpdateDetails details, Size size) {
+    if (details.pointerCount >= 2) {
+      setState(() {
+        _distance = (_startDistance / details.scale)
+            .clamp(_minDistance, _maxDistance)
+            .toDouble();
+      });
+      return;
+    }
+
+    final dragId = _dragId;
+
+    if (dragId != null) {
+      final cam = _camera(size);
+      final cmPerPixel = _distance / cam.focal;
+      final dx = details.focalPointDelta.dx;
+      final dy = details.focalPointDelta.dy;
+
+      // Geser vertikal mengikuti arah lantai menjauhi/mendekati kamera.
+      final away = _V3(-math.sin(_yaw), 0, -math.cos(_yaw));
+      final move = cam.right * (dx * cmPerPixel) + away * (-dy * cmPerPixel);
+
+      // ponytail: skala jarak kamera, bukan interseksi sinar-lantai penuh.
+      // Ganti bila tarikan terasa melenceng untuk sudut kamera ekstrem.
+      widget.onMove?.call(dragId, move.x, move.z);
+      return;
+    }
+
+    setState(() {
+      _yaw -= details.focalPointDelta.dx * 0.008;
+      _pitch = (_pitch + details.focalPointDelta.dy * 0.008)
+          .clamp(0.05, 1.53)
+          .toDouble();
+    });
+  }
+
+  void _handleScaleEnd(ScaleEndDetails details) {
+    if (_dragId == null) return;
+
+    _dragId = null;
+    widget.onMoveEnd?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.l10n;
+    final selected = _selectedItem;
 
-    final target = _V3(
-      widget.project.widthCm / 2,
-      _wallHeight / 4,
-      widget.project.lengthCm / 2,
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ActionChip(
+                  label: Text(s.presetPerspective),
+                  onPressed: () => _setView(_defaultYaw, _defaultPitch),
+                ),
+                const SizedBox(width: 6),
+                ActionChip(
+                  label: Text(s.presetTop),
+                  onPressed: () => _setView(0, 1.53),
+                ),
+                const SizedBox(width: 6),
+                ActionChip(
+                  label: Text(s.presetFront),
+                  onPressed: () => _setView(0, 0.12),
+                ),
+                const SizedBox(width: 6),
+                ActionChip(
+                  label: Text(s.presetSide),
+                  onPressed: () => _setView(math.pi / 2, 0.12),
+                ),
+                const SizedBox(width: 10),
+                FilterChip(
+                  avatar: const Icon(Icons.view_in_ar_outlined, size: 16),
+                  label: Text(s.showWalls),
+                  selected: _showWalls,
+                  onSelected: (value) => setState(() => _showWalls = value),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: Container(
+            margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: AppColors.canvas,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: AppColors.line),
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final size = constraints.biggest;
+
+                return Listener(
+                  onPointerSignal: (event) {
+                    if (event is PointerScrollEvent) {
+                      _zoom(event.scrollDelta.dy > 0 ? 1.1 : 1 / 1.1);
+                    }
+                  },
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: widget.onSelect == null
+                        ? null
+                        : (details) => _handleTap(details, size),
+                    onDoubleTap: _reset,
+                    onScaleStart: (details) =>
+                        _handleScaleStart(details, size),
+                    onScaleUpdate: (details) =>
+                        _handleScaleUpdate(details, size),
+                    onScaleEnd: _handleScaleEnd,
+                    child: SizedBox.expand(
+                      child: CustomPaint(
+                        painter: _ScenePainter(
+                          scene: _scene,
+                          yaw: _yaw,
+                          pitch: _pitch,
+                          distance: _distance,
+                          target: _target,
+                          showWalls: _showWalls,
+                          selectedId: widget.selectedId,
+                          selectedItem: selected,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        if (!widget.compact) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    s.wallHeightLabel('${_wallHeight.round()} cm'),
+                    style: const TextStyle(
+                      color: AppColors.forest,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Slider(
+            min: 150,
+            max: 400,
+            divisions: 25,
+            value: _wallHeight,
+            onChanged: (value) {
+              setState(() {
+                _wallHeight = value;
+                _rebuildScene();
+              });
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Text(
+              s.hint3d,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+            ),
+          ),
+        ],
+      ],
     );
+  }
+}
+
+/// Layar penuh tampilan 3D (dipakai di luar editor, mis. dari menu).
+class Room3DScreen extends StatelessWidget {
+  const Room3DScreen({super.key, required this.project, required this.items});
+
+  final RoomProjectDraft project;
+  final List<FurnitureItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.l10n;
 
     return Scaffold(
       backgroundColor: AppColors.ivory,
@@ -617,7 +914,7 @@ class _Room3DScreenState extends State<Room3DScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              widget.project.name,
+              project.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
@@ -631,137 +928,7 @@ class _Room3DScreenState extends State<Room3DScreen> {
       ),
       body: SafeArea(
         top: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    ActionChip(
-                      label: Text(s.presetPerspective),
-                      onPressed: () => _setView(_defaultYaw, _defaultPitch),
-                    ),
-                    const SizedBox(width: 6),
-                    ActionChip(
-                      label: Text(s.presetTop),
-                      onPressed: () => _setView(0, 1.53),
-                    ),
-                    const SizedBox(width: 6),
-                    ActionChip(
-                      label: Text(s.presetFront),
-                      onPressed: () => _setView(0, 0.12),
-                    ),
-                    const SizedBox(width: 6),
-                    ActionChip(
-                      label: Text(s.presetSide),
-                      onPressed: () => _setView(math.pi / 2, 0.12),
-                    ),
-                    const SizedBox(width: 10),
-                    FilterChip(
-                      avatar: const Icon(Icons.view_in_ar_outlined, size: 16),
-                      label: Text(s.showWalls),
-                      selected: _showWalls,
-                      onSelected: (value) => setState(() => _showWalls = value),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Expanded(
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: AppColors.canvas,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: Listener(
-                  onPointerSignal: (event) {
-                    if (event is PointerScrollEvent) {
-                      _zoom(event.scrollDelta.dy > 0 ? 1.1 : 1 / 1.1);
-                    }
-                  },
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onDoubleTap: _reset,
-                    onScaleStart: (details) => _startDistance = _distance,
-                    onScaleUpdate: (details) {
-                      setState(() {
-                        if (details.pointerCount >= 2) {
-                          _distance = (_startDistance / details.scale)
-                              .clamp(_minDistance, _maxDistance)
-                              .toDouble();
-                        } else {
-                          _yaw -= details.focalPointDelta.dx * 0.008;
-                          _pitch = (_pitch + details.focalPointDelta.dy * 0.008)
-                              .clamp(0.05, 1.53)
-                              .toDouble();
-                        }
-                      });
-                    },
-                    child: SizedBox.expand(
-                      child: CustomPaint(
-                        painter: _ScenePainter(
-                          scene: _scene,
-                          yaw: _yaw,
-                          pitch: _pitch,
-                          distance: _distance,
-                          target: target,
-                          showWalls: _showWalls,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      s.wallHeightLabel('${_wallHeight.round()} cm'),
-                      style: const TextStyle(
-                        color: AppColors.forest,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Slider(
-              min: 150,
-              max: 400,
-              divisions: 25,
-              value: _wallHeight,
-              onChanged: (value) {
-                setState(() {
-                  _wallHeight = value;
-                  _scene = _Scene.build(
-                    widget.project,
-                    _roomPoints,
-                    widget.items,
-                    value,
-                  );
-                });
-              },
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text(
-                s.hint3d,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
-              ),
-            ),
-          ],
-        ),
+        child: Room3DView(project: project, items: items),
       ),
     );
   }
@@ -779,6 +946,8 @@ class _ScenePainter extends CustomPainter {
     required this.distance,
     required this.target,
     required this.showWalls,
+    this.selectedId,
+    this.selectedItem,
   });
 
   final _Scene scene;
@@ -787,8 +956,11 @@ class _ScenePainter extends CustomPainter {
   final double distance;
   final _V3 target;
   final bool showWalls;
+  final String? selectedId;
+  final FurnitureItem? selectedItem;
 
   static final _V3 _light = const _V3(-0.45, 0.8, 0.4).unit;
+  static const Color _selectedColor = Color(0xFF4C8DFF);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -829,8 +1001,10 @@ class _ScenePainter extends CustomPainter {
         continue;
       }
 
+      final highlight = item.id != null && item.id == selectedId;
+
       if (item.isMesh) {
-        _drawMesh(canvas, cam, item);
+        _drawMesh(canvas, cam, item, highlight: highlight);
         continue;
       }
 
@@ -842,16 +1016,31 @@ class _ScenePainter extends CustomPainter {
         );
 
       for (final face in sides) {
-        _drawFace(canvas, cam, face);
+        _drawFace(canvas, cam, face, highlight: highlight);
       }
 
-      _drawFace(canvas, cam, item.faces.last, outline: true);
+      _drawFace(
+        canvas,
+        cam,
+        item.faces.last,
+        outline: true,
+        highlight: highlight,
+      );
     }
+
+    final selected = selectedItem;
+
+    if (selected != null) _paintSelectedLabel(canvas, cam, selected);
   }
 
   /// Model impor: semua segitiga diurutkan jauh ke dekat, digambar dua sisi
   /// supaya model dengan arah sisi tidak konsisten tetap tampak utuh.
-  void _drawMesh(Canvas canvas, _Camera cam, _ItemModel item) {
+  void _drawMesh(
+    Canvas canvas,
+    _Camera cam,
+    _ItemModel item, {
+    bool highlight = false,
+  }) {
     final faces = item.faces;
     final centers = item.faceCenters;
     final n = faces.length;
@@ -899,12 +1088,15 @@ class _ScenePainter extends CustomPainter {
       if (normal.dot(cam.pos - face.points.first) < 0) normal = normal * -1;
 
       final shade = 0.5 + 0.5 * math.max(0.0, normal.dot(_light));
-      final color = Color.lerp(Colors.black, face.color, shade)!;
+      var color = Color.lerp(Colors.black, face.color, shade)!;
+
+      if (highlight) color = Color.lerp(color, _selectedColor, 0.3)!;
 
       final path = Path()..addPolygon(pts, true);
 
       fill.color = color;
-      edge.color = color;
+      edge.color = highlight ? _selectedColor : color;
+      edge.strokeWidth = highlight ? 1.4 : 0.6;
 
       canvas.drawPath(path, fill);
       canvas.drawPath(path, edge);
@@ -920,6 +1112,7 @@ class _ScenePainter extends CustomPainter {
     _Camera cam,
     _Face face, {
     bool outline = false,
+    bool highlight = false,
   }) {
     if (!_facesCamera(face, cam)) return;
 
@@ -934,7 +1127,9 @@ class _ScenePainter extends CustomPainter {
     }
 
     final shade = 0.5 + 0.5 * math.max(0.0, face.normal.dot(_light));
-    final color = Color.lerp(Colors.black, face.color, shade)!;
+    var color = Color.lerp(Colors.black, face.color, shade)!;
+
+    if (highlight) color = Color.lerp(color, _selectedColor, 0.3)!;
 
     final path = Path()..addPolygon(pts, true);
 
@@ -945,9 +1140,68 @@ class _ScenePainter extends CustomPainter {
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = outline ? 1.2 : 0.7
+        ..strokeWidth = highlight ? 2.2 : (outline ? 1.2 : 0.7)
         ..strokeJoin = StrokeJoin.round
-        ..color = outline ? Color.lerp(Colors.black, face.color, 0.55)! : color,
+        ..color = highlight
+            ? _selectedColor
+            : outline
+            ? Color.lerp(Colors.black, face.color, 0.55)!
+            : color,
+    );
+  }
+
+  /// Label ukuran furnitur terpilih, digambar di atas objeknya.
+  void _paintSelectedLabel(Canvas canvas, _Camera cam, FurnitureItem item) {
+    final anchor = cam.project(
+      _V3(
+        item.xCm + item.effectiveWidthCm / 2,
+        item.effectiveHeightCm + 14,
+        item.yCm + item.effectiveLengthCm / 2,
+      ),
+    );
+
+    if (anchor == null) return;
+
+    final painter = TextPainter(
+      text: TextSpan(
+        text:
+            '${item.effectiveWidthCm.round()} × '
+            '${item.effectiveLengthCm.round()} × '
+            '${item.effectiveHeightCm.round()} cm',
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: AppColors.forest,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    final rect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: anchor,
+        width: painter.width + 14,
+        height: painter.height + 8,
+      ),
+      const Radius.circular(8),
+    );
+
+    canvas.drawRRect(
+      rect,
+      Paint()..color = AppColors.white.withValues(alpha: 0.92),
+    );
+
+    canvas.drawRRect(
+      rect,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = _selectedColor,
+    );
+
+    painter.paint(
+      canvas,
+      Offset(anchor.dx - painter.width / 2, anchor.dy - painter.height / 2),
     );
   }
 
