@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/l10n/app_strings.dart';
@@ -373,113 +373,6 @@ List<GapIssue> computeGaps(
   return issues;
 }
 
-class ClearanceScreen extends StatefulWidget {
-  const ClearanceScreen({
-    super.key,
-    required this.items,
-    required this.widthCm,
-    required this.lengthCm,
-  });
-
-  final List<FurnitureItem> items;
-  final double widthCm;
-  final double lengthCm;
-
-  @override
-  State<ClearanceScreen> createState() => _ClearanceScreenState();
-}
-
-class _ClearanceScreenState extends State<ClearanceScreen> {
-  double _min = 60;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = context.l10n;
-    final issues = computeGaps(
-      widget.items,
-      widget.widthCm,
-      widget.lengthCm,
-      _min,
-    );
-
-    return Scaffold(
-      backgroundColor: AppColors.ivory,
-      appBar: AppBar(
-        backgroundColor: AppColors.ivory,
-        foregroundColor: AppColors.forest,
-        elevation: 0,
-        title: Text(
-          s.clearanceTitle,
-          style: const TextStyle(fontWeight: FontWeight.w800),
-        ),
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                s.minGapLabel('${_min.round()} cm'),
-                style: const TextStyle(
-                  color: AppColors.forest,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-          Slider(
-            min: 30,
-            max: 120,
-            divisions: 18,
-            value: _min,
-            onChanged: (v) => setState(() => _min = v),
-          ),
-          Expanded(
-            child: widget.items.isEmpty
-                ? Center(child: Text(s.noFurnitureYet))
-                : issues.isEmpty
-                ? Center(child: Text(s.allClear))
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    itemCount: issues.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 8),
-                    itemBuilder: (_, index) {
-                      final issue = issues[index];
-                      final cm = _n(issue.gapCm);
-                      final bad = issue.gapCm < 1;
-
-                      return Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: bad
-                              ? const Color(0xFFFFE9E5)
-                              : const Color(0xFFFFF1D6),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          issue.b == null
-                              ? s.gapToEdge(issue.a, cm)
-                              : s.gapBetween(issue.a, issue.b!, cm),
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-            child: Text(
-              s.gapNote,
-              style: const TextStyle(color: AppColors.muted, fontSize: 11),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 // ======================================================================
 // Ekspor SVG skala 1:1 (satuan cm)
 // ======================================================================
@@ -567,7 +460,7 @@ String buildRoomSvg({
 
     b.writeln(
       '<polygon points="${pts.map((p) => '${n(p.dx)},${n(p.dy)}').join(' ')}" '
-      'fill="${_hex(item.material.color)}" fill-opacity="0.75" '
+      'fill="${_hex(item.paintColor)}" fill-opacity="0.75" '
       'stroke="#333333" stroke-width="1"/>',
     );
 

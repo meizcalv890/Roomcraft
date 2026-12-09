@@ -1,13 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/l10n/builder_strings.dart';
 import '../../core/l10n/language_controller.dart';
 import '../../core/l10n/language_menu_button.dart';
-import '../../core/l10n/model_strings.dart';
 import '../../core/l10n/plan_strings.dart';
 import '../../core/l10n/pro_strings.dart';
 import '../../core/l10n/pro_view_strings.dart';
@@ -19,10 +18,8 @@ import '../../core/utils/id_generator.dart';
 import 'furniture_builder.dart';
 import 'furniture_item.dart';
 import 'furniture_style.dart';
-import 'model_import_screen.dart';
 import 'pro_tools.dart';
 import 'pro_views.dart';
-import 'project_svg.dart';
 import 'room_3d_screen.dart';
 import 'room_canvas.dart';
 import 'room_exporter.dart';
@@ -55,8 +52,8 @@ class _EditorScreenState extends State<EditorScreen>
 
   bool _showGrid = true;
 
-  /// false = denah 2D, true = tampilan 3D yang bisa disunting.
-  bool _is3D = false;
+  /// true = tampilan 3D yang bisa disunting (bawaan), false = denah 2D.
+  bool _is3D = true;
 
   /// Jarak snap dalam cm. 0 berarti snap dimatikan.
   double _snapCm = 5;
@@ -74,6 +71,8 @@ class _EditorScreenState extends State<EditorScreen>
   String? _dragId;
   double _dragRawX = 0;
   double _dragRawY = 0;
+  double _dragStartX = 0;
+  double _dragStartY = 0;
 
   /// Daftar dinding terbaru dari simpan otomatis editor dinding. // FINISH
   List<RoomSurface>? _surfacesOverride;
@@ -281,9 +280,52 @@ class _EditorScreenState extends State<EditorScreen>
     return best;
   }
 
+  /// Aturan tumpang tindih: karpet dan tanaman boleh berada di bawah/atas
+  /// furnitur lain; selebihnya tidak menimpa furnitur lain.
+  bool _canPlace(FurnitureItem item) {
+    if (!isRectInsidePolygon(
+      item.xCm,
+      item.yCm,
+      item.rightCm,
+      item.bottomCm,
+      _roomPoints,
+    )) {
+      return false;
+    }
+
+    final hitbox = floorPolygon(item);
+
+    for (final other in _items) {
+      if (other.id == item.id) continue;
+      if (item.type.allowsFloorOverlap || other.type.allowsFloorOverlap) {
+        continue;
+      }
+      if (polygonsOverlap(hitbox, floorPolygon(other))) return false;
+    }
+
+    return true;
+  }
+
   void _endDrag() {
+    final dragId = _dragId;
+    final startX = _dragStartX;
+    final startY = _dragStartY;
+
     _dragId = null;
     _historyDragId = null;
+
+    if (dragId == null) return;
+
+    final index = _items.indexWhere((e) => e.id == dragId);
+    if (index == -1) return;
+
+    // Tumpang tindih yang tidak diizinkan: kembali ke posisi awal geseran.
+    if (!_canPlace(_items[index])) {
+      setState(() {
+        _items[index] = _items[index].copyWith(xCm: startX, yCm: startY);
+      });
+      _queueSave();
+    }
   }
 
   /// Jarak furnitur ke tepi denah, untuk pemasangan yang presisi.
@@ -399,6 +441,8 @@ class _EditorScreenState extends State<EditorScreen>
       _dragId = id;
       _dragRawX = item.xCm;
       _dragRawY = item.yCm;
+      _dragStartX = item.xCm;
+      _dragStartY = item.yCm;
     }
 
     // Posisi mentah terus mengikuti jari; yang ditampilkan adalah hasil snap.
@@ -534,6 +578,10 @@ class _EditorScreenState extends State<EditorScreen>
       for (var j = i + 1; j < _items.length; j++) {
         final other = _items[j];
 
+        if (item.type.allowsFloorOverlap || other.type.allowsFloorOverlap) {
+          continue;
+        }
+
         final overlaps =
             item.xCm < other.rightCm &&
             item.rightCm > other.xCm &&
@@ -570,6 +618,7 @@ class _EditorScreenState extends State<EditorScreen>
           yCm: values['y']!,
           widthCm: values['width']!,
           lengthCm: values['length']!,
+          elevationCm: values['elevation']!,
           rotation: values['rotation']!.round(),
         )
         .fittedTo(widget.project.widthCm, widget.project.lengthCm);
@@ -620,18 +669,6 @@ class _EditorScreenState extends State<EditorScreen>
     );
   }
 
-  void _openClearance() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ClearanceScreen(
-          items: List<FurnitureItem>.of(_items),
-          widthCm: widget.project.widthCm,
-          lengthCm: widget.project.lengthCm,
-        ),
-      ),
-    );
-  }
-
   /// Alat ukur dua titik dengan magnet ke sudut.
   void _openMeasure() {
     Navigator.of(context).push(
@@ -658,84 +695,6 @@ class _EditorScreenState extends State<EditorScreen>
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => ElevationScreen(item: item)),
     );
-  }
-
-  Future<void> _exportSvg() async {
-    if (_isExporting) return;
-
-    final s = context.l10n;
-
-    setState(() => _isExporting = true);
-
-    try {
-      final bytes = buildProjectSvgBytes(
-        title: widget.project.name,
-        room: _roomPoints,
-        items: List<FurnitureItem>.of(_items),
-        wallPrints: buildWallFootprints(
-          path: widget.project.currentPath,
-          surfaces: _currentSurfaces,
-        ),
-        surfaces: _currentSurfaces,
-      );
-
-      final safeName = widget.project.name
-          .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
-          .trim();
-
-      final fileName =
-          'roomcraft_${safeName.isEmpty ? "design" : safeName}.svg';
-
-      await SharePlus.instance.share(
-        ShareParams(
-          title: s.shareTitle,
-          files: [
-            XFile.fromData(bytes, mimeType: 'image/svg+xml', name: fileName),
-          ],
-          fileNameOverrides: [fileName],
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.exportFailed(error))));
-    } finally {
-      if (mounted) {
-        setState(() => _isExporting = false);
-      }
-    }
-  }
-
-  /// Membuka layar impor model 3D lalu menaruh hasilnya di ruangan.
-  Future<void> _importModel() async {
-    final imported = await Navigator.of(context).push<FurnitureItem>(
-      MaterialPageRoute<FurnitureItem>(
-        builder: (_) => ModelImportScreen(
-          maxWidthCm: widget.project.widthCm,
-          maxLengthCm: widget.project.lengthCm,
-        ),
-      ),
-    );
-
-    if (imported == null || !mounted) return;
-
-    var item = imported.fittedTo(
-      widget.project.widthCm,
-      widget.project.lengthCm,
-    );
-
-    final spot = _findFreeSpot(item);
-
-    item = item.copyWith(xCm: spot.dx, yCm: spot.dy);
-
-    setState(() {
-      _items.add(item);
-      _selectedId = item.id;
-    });
-
-    _scheduleSave();
   }
 
   Future<void> _showFurnitureCatalog() async {
@@ -942,7 +901,7 @@ class _EditorScreenState extends State<EditorScreen>
 
     return Scaffold(
       backgroundColor: AppColors.ivory,
-       appBar: AppBar(
+      appBar: AppBar(
         backgroundColor: AppColors.ivory,
         foregroundColor: AppColors.forest,
         elevation: 0,
@@ -969,21 +928,12 @@ class _EditorScreenState extends State<EditorScreen>
                   _openElevation();
                 case 'cut':
                   _openCutList();
-                case 'gap':
-                  _openClearance();
-                case 'svg':
-                  unawaited(_exportSvg());
-                case 'model':
-                  unawaited(_importModel());
               }
             },
             itemBuilder: (_) => [
               PopupMenuItem(value: 'measure', child: Text(s.measureMenu)),
               PopupMenuItem(value: 'elevation', child: Text(s.elevationMenu)),
               PopupMenuItem(value: 'cut', child: Text(s.cutListMenu)),
-              PopupMenuItem(value: 'gap', child: Text(s.clearanceMenu)),
-              PopupMenuItem(value: 'svg', child: Text(s.exportSvgMenu)),
-              PopupMenuItem(value: 'model', child: Text(s.modelMenu)),
             ],
           ),
           IconButton(
@@ -1036,8 +986,8 @@ class _EditorScreenState extends State<EditorScreen>
                 SegmentedButton<bool>(
                   showSelectedIcon: false,
                   segments: const [
-                    ButtonSegment(value: false, label: Text('2D')),
                     ButtonSegment(value: true, label: Text('3D')),
+                    ButtonSegment(value: false, label: Text('2D')),
                   ],
                   selected: {_is3D},
                   onSelectionChanged: (value) {
@@ -1059,7 +1009,7 @@ class _EditorScreenState extends State<EditorScreen>
           ),
         ),
       ),
-      
+
       body: SafeArea(
         top: false,
         child: Column(
@@ -1095,8 +1045,7 @@ class _EditorScreenState extends State<EditorScreen>
                             ),
                             items: List<FurnitureItem>.of(_items),
                             selectedId: _selectedId,
-                            onSelect: (id) =>
-                                setState(() => _selectedId = id),
+                            onSelect: (id) => setState(() => _selectedId = id),
                             onMove: _moveFurniture,
                             onMoveEnd: _endDrag,
                             compact: true,
@@ -1576,6 +1525,7 @@ class _FurniturePropertiesDialogState
   late final TextEditingController _yController;
   late final TextEditingController _widthController;
   late final TextEditingController _lengthController;
+  late final TextEditingController _elevationController;
   late int _rotation;
 
   bool _invalid = false;
@@ -1594,6 +1544,9 @@ class _FurniturePropertiesDialogState
     _lengthController = TextEditingController(
       text: item.lengthCm.toStringAsFixed(0),
     );
+    _elevationController = TextEditingController(
+      text: item.elevationCm.toStringAsFixed(0),
+    );
     _rotation = item.isRotated ? 90 : 0;
   }
 
@@ -1603,6 +1556,7 @@ class _FurniturePropertiesDialogState
     _yController.dispose();
     _widthController.dispose();
     _lengthController.dispose();
+    _elevationController.dispose();
     super.dispose();
   }
 
@@ -1615,19 +1569,23 @@ class _FurniturePropertiesDialogState
     final y = _parse(_yController);
     final width = _parse(_widthController);
     final length = _parse(_lengthController);
+    final elevation = _parse(_elevationController);
 
     if (x == null ||
         y == null ||
         width == null ||
         length == null ||
+        elevation == null ||
         !x.isFinite ||
         !y.isFinite ||
         !width.isFinite ||
         !length.isFinite ||
+        !elevation.isFinite ||
         width <= 0 ||
         length <= 0 ||
         x < 0 ||
-        y < 0) {
+        y < 0 ||
+        elevation < 0) {
       // Ditampilkan di dalam dialog, karena Snackbar akan tertutup dialog.
       setState(() => _invalid = true);
       return;
@@ -1638,6 +1596,7 @@ class _FurniturePropertiesDialogState
       'y': y,
       'width': width,
       'length': length,
+      'elevation': elevation,
       'rotation': _rotation.toDouble(),
     });
   }
@@ -1658,6 +1617,10 @@ class _FurniturePropertiesDialogState
             _PropertyInput(label: s.posY, controller: _yController),
             _PropertyInput(label: s.widthCm, controller: _widthController),
             _PropertyInput(label: s.lengthCm, controller: _lengthController),
+            _PropertyInput(
+              label: s.elevationLabel,
+              controller: _elevationController,
+            ),
             Text(
               s.rotation,
               style: const TextStyle(

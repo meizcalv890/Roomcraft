@@ -12,6 +12,8 @@ extension BuilderStrings on AppStrings {
   String get outlineSection => _s('Outline (top view)', 'Bentuk (tampak atas)');
   String get editOutline => _s('Edit outline', 'Ubah bentuk');
   String get materialLabel => _s('Material', 'Bahan');
+  String get colorLabel => _s('Color', 'Warna');
+  String get autoColor => _s('Material color', 'Warna bahan');
   String get thicknessLabel => _s('Panel thickness', 'Tebal papan');
   String get footprintLabel => _s('Footprint', 'Luas alas');
   String get volumeLabel => _s('Volume (approx.)', 'Volume (perkiraan)');

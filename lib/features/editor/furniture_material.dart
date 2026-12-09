@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'furniture_item.dart';
 
@@ -52,6 +52,22 @@ extension FurnitureTypeHeight on FurnitureType {
         return 200;
       case FurnitureType.diningTable:
         return 75;
+      case FurnitureType.bookshelf:
+        return 180;
+      case FurnitureType.tvStand:
+        return 45;
+      case FurnitureType.coffeeTable:
+        return 40;
+      case FurnitureType.nightstand:
+        return 55;
+      case FurnitureType.stool:
+        return 45;
+      case FurnitureType.rug:
+        return 1;
+      case FurnitureType.refrigerator:
+        return 180;
+      case FurnitureType.plant:
+        return 120;
       case FurnitureType.custom:
         return 75;
     }
@@ -62,4 +78,9 @@ extension FurnitureItemSpec on FurnitureItem {
   /// Tinggi yang dipakai: isian pengguna, atau bawaan jenis furnitur.
   double get effectiveHeightCm =>
       heightCm > 0 ? heightCm : type.defaultHeightCm;
+
+  /// Warna yang dipakai semua tampilan: warna pilihan pengguna bila ada,
+  /// selain itu warna bahan.
+  Color get paintColor =>
+      colorValue == null ? material.color : Color(colorValue!);
 }

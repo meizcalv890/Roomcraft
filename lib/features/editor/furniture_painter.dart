@@ -1,9 +1,10 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_theme.dart';
 import 'furniture_item.dart';
+import 'furniture_material.dart';
 import 'furniture_style.dart';
 
 const Color _dimensionColor = Color(0xFF2F6F9F);
@@ -60,7 +61,7 @@ class FurniturePainter extends CustomPainter {
 
     canvas.drawPath(
       path,
-      Paint()..color = item.type.color.withValues(alpha: selected ? 0.95 : 0.8),
+      Paint()..color = item.paintColor.withValues(alpha: selected ? 0.95 : 0.8),
     );
 
     canvas.drawPath(

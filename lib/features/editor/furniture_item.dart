@@ -7,7 +7,23 @@ import 'model3d.dart';
 import 'room_geometry.dart';
 import 'room_path.dart';
 
-enum FurnitureType { bed, sofa, desk, chair, wardrobe, diningTable, custom }
+enum FurnitureType {
+  bed,
+  sofa,
+  desk,
+  chair,
+  wardrobe,
+  diningTable,
+  bookshelf,
+  tvStand,
+  coffeeTable,
+  nightstand,
+  stool,
+  rug,
+  refrigerator,
+  plant,
+  custom,
+}
 
 extension FurnitureTypeInfo on FurnitureType {
   /// Nama tipe furnitur sesuai bahasa aktif.
@@ -27,6 +43,22 @@ extension FurnitureTypeInfo on FurnitureType {
         return 120;
       case FurnitureType.diningTable:
         return 100;
+      case FurnitureType.bookshelf:
+        return 90;
+      case FurnitureType.tvStand:
+        return 140;
+      case FurnitureType.coffeeTable:
+        return 110;
+      case FurnitureType.nightstand:
+        return 45;
+      case FurnitureType.stool:
+        return 40;
+      case FurnitureType.rug:
+        return 200;
+      case FurnitureType.refrigerator:
+        return 70;
+      case FurnitureType.plant:
+        return 50;
       case FurnitureType.custom:
         return 100;
     }
@@ -46,6 +78,22 @@ extension FurnitureTypeInfo on FurnitureType {
         return 60;
       case FurnitureType.diningTable:
         return 100;
+      case FurnitureType.bookshelf:
+        return 35;
+      case FurnitureType.tvStand:
+        return 40;
+      case FurnitureType.coffeeTable:
+        return 60;
+      case FurnitureType.nightstand:
+        return 40;
+      case FurnitureType.stool:
+        return 40;
+      case FurnitureType.rug:
+        return 140;
+      case FurnitureType.refrigerator:
+        return 70;
+      case FurnitureType.plant:
+        return 50;
       case FurnitureType.custom:
         return 80;
     }
@@ -157,8 +205,10 @@ class FurnitureItem {
     this.customPoints = const [],
     this.customName,
     this.heightCm = 0,
+    this.elevationCm = 0,
     this.thicknessCm = 1.8,
     this.material = FurnitureMaterial.wood,
+    this.colorValue,
     this.shapePath,
     this.openingKind,
     this.model,
@@ -183,10 +233,16 @@ class FurnitureItem {
   /// Untuk objek di dinding, nilai ini dipakai sebagai kedalaman tonjolan.
   final double heightCm;
 
+  /// Ketinggian alas dari lantai (cm). > 0 = menumpuk/melayang.
+  final double elevationCm;
+
   /// Tebal papan atau bahan (cm).
   final double thicknessCm;
 
   final FurnitureMaterial material;
+
+  /// Warna isian pengguna (ARGB). Null berarti memakai warna bahan.
+  final int? colorValue;
 
   /// Bentuk tampak atas yang bisa disunting (sisi lurus dan busur),
   /// dalam cm pada orientasi asli. Null untuk bentuk bawaan.
@@ -261,8 +317,11 @@ class FurnitureItem {
     String? customName,
     bool clearCustomName = false,
     double? heightCm,
+    double? elevationCm,
     double? thicknessCm,
     FurnitureMaterial? material,
+    int? colorValue,
+    bool clearColorValue = false,
     RoomPath? shapePath,
     bool clearShapePath = false,
     String? openingKind,
@@ -281,8 +340,10 @@ class FurnitureItem {
       customPoints: customPoints ?? this.customPoints,
       customName: clearCustomName ? null : (customName ?? this.customName),
       heightCm: heightCm ?? this.heightCm,
+      elevationCm: elevationCm ?? this.elevationCm,
       thicknessCm: thicknessCm ?? this.thicknessCm,
       material: material ?? this.material,
+      colorValue: clearColorValue ? null : (colorValue ?? this.colorValue),
       shapePath: clearShapePath ? null : (shapePath ?? this.shapePath),
       openingKind: openingKind ?? this.openingKind,
       model: clearModel ? null : (model ?? this.model),
@@ -302,8 +363,10 @@ class FurnitureItem {
       'customPoints': customPoints.map((point) => point.toJson()).toList(),
       'customName': customName,
       'heightCm': heightCm,
+      'elevationCm': elevationCm,
       'thicknessCm': thicknessCm,
       'material': material.name,
+      'colorValue': colorValue,
       'shapePath': shapePath?.toJson(),
       'openingKind': openingKind,
       'model': model?.toJson(),
@@ -345,11 +408,13 @@ class FurnitureItem {
       customPoints: points,
       customName: json['customName'] as String?,
       heightCm: math.max(0.0, _readFinite(json['heightCm'], 0)),
+      elevationCm: math.max(0.0, _readFinite(json['elevationCm'], 0)),
       thicknessCm: _readPositive(json['thicknessCm'], 1.8),
       material: FurnitureMaterial.values.firstWhere(
         (value) => value.name == json['material'],
         orElse: () => FurnitureMaterial.wood,
       ),
+      colorValue: json['colorValue'] is int ? json['colorValue'] as int : null,
       shapePath: _readShapePath(json['shapePath']),
       openingKind: (rawOpening == 'door' || rawOpening == 'window')
           ? rawOpening as String

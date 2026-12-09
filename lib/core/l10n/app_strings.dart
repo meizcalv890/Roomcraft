@@ -143,10 +143,8 @@ class AppStrings {
   String get projectNameHint => _t('e.g. My bedroom', 'mis. Kamar tidurku');
   String get nameRequired =>
       _t('Project name is required', 'Nama proyek wajib diisi');
-  String get nameTooLong => _t(
-    'Maximum name length is 40 characters',
-    'Nama maksimal 40 karakter',
-  );
+  String get nameTooLong =>
+      _t('Maximum name length is 40 characters', 'Nama maksimal 40 karakter');
   String get roomType => _t('Room type', 'Jenis ruangan');
 
   /// [key] adalah nilai yang tersimpan di data proyek (selalu Inggris),
@@ -265,6 +263,22 @@ class AppStrings {
         return _t('Wardrobe', 'Lemari');
       case FurnitureType.diningTable:
         return _t('Dining table', 'Meja makan');
+      case FurnitureType.bookshelf:
+        return _t('Bookshelf', 'Rak buku');
+      case FurnitureType.tvStand:
+        return _t('TV stand', 'Meja TV');
+      case FurnitureType.coffeeTable:
+        return _t('Coffee table', 'Meja kopi');
+      case FurnitureType.nightstand:
+        return _t('Nightstand', 'Meja samping tempat tidur');
+      case FurnitureType.stool:
+        return _t('Stool', 'Bangku');
+      case FurnitureType.rug:
+        return _t('Rug', 'Karpet');
+      case FurnitureType.refrigerator:
+        return _t('Refrigerator', 'Kulkas');
+      case FurnitureType.plant:
+        return _t('Plant', 'Tanaman');
       case FurnitureType.custom:
         return _t('Custom object', 'Objek kustom');
     }
@@ -342,10 +356,11 @@ class AppStrings {
   String get furnitureNotFound =>
       _t('No furniture found.', 'Furnitur tidak ditemukan.');
 
-  String propertiesOf(String name) =>
-      _t('$name properties', 'Properti $name');
+  String propertiesOf(String name) => _t('$name properties', 'Properti $name');
   String get posX => _t('Position X (cm)', 'Posisi X (cm)');
   String get posY => _t('Position Y (cm)', 'Posisi Y (cm)');
+  String get elevationLabel =>
+      _t('Height from floor (cm)', 'Tinggi dari lantai (cm)');
   String get widthCm => _t('Width (cm)', 'Lebar (cm)');
   String get lengthCm => _t('Length (cm)', 'Panjang (cm)');
   String get rotation => _t('Rotation', 'Rotasi');
@@ -365,8 +380,7 @@ class AppStrings {
     'Perubahan belum berhasil disimpan. Coba lakukan perubahan lagi.',
   );
 
-  String exportFailed(Object e) =>
-      _t('Export failed: $e', 'Ekspor gagal: $e');
+  String exportFailed(Object e) => _t('Export failed: $e', 'Ekspor gagal: $e');
   String get pngFailed => _t(
     'Failed to convert the plan to PNG.',
     'Gagal mengubah denah menjadi PNG.',
@@ -374,11 +388,13 @@ class AppStrings {
   String get shareTitle => _t('Roomcraft design', 'Desain Roomcraft');
   String shareRoom(String name) =>
       _t('Room design: $name', 'Desain ruangan: $name');
-  String shareSize(int w, int l) => _t('Size: $w × $l cm', 'Ukuran: $w × $l cm');
+  String shareSize(int w, int l) =>
+      _t('Size: $w × $l cm', 'Ukuran: $w × $l cm');
   String shareArea(String area) => _t('Area: $area m²', 'Luas: $area m²');
   String shareFurniture(int n) =>
       _t('Furniture count: $n', 'Jumlah furnitur: $n');
-  String get shareMadeWith => _t('Made with Roomcraft', 'Dibuat dengan Roomcraft');
+  String get shareMadeWith =>
+      _t('Made with Roomcraft', 'Dibuat dengan Roomcraft');
 
   // ------------------------------------------------------------------
   // Kanvas
@@ -386,11 +402,15 @@ class AppStrings {
   String get zoomIn => _t('Zoom in', 'Perbesar');
   String get zoomOut => _t('Zoom out', 'Perkecil');
   String get resetView => _t('Reset view', 'Atur ulang tampilan');
-  String get dragHint =>
-      _t('Drag to move · Pinch to zoom', 'Geser untuk memindah · Cubit untuk zoom');
+  String get dragHint => _t(
+    'Drag to move · Pinch to zoom',
+    'Geser untuk memindah · Cubit untuk zoom',
+  );
   String get planLabel => _t('ROOM PLAN', 'DENAH RUANGAN');
-  String roomPlanSemantics(int w, int l) =>
-      _t('Room plan, $w by $l centimeters', 'Denah ruangan, $w kali $l sentimeter');
+  String roomPlanSemantics(int w, int l) => _t(
+    'Room plan, $w by $l centimeters',
+    'Denah ruangan, $w kali $l sentimeter',
+  );
   String furnitureSemantics(String name, int w, int l) =>
       _t('$name, $w by $l centimeters', '$name, $w kali $l sentimeter');
   String gridLegend(String minor, String major) => _t(

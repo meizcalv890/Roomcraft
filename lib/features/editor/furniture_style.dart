@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'furniture_item.dart';
 
@@ -19,6 +19,22 @@ extension FurnitureTypeStyle on FurnitureType {
         return Icons.inventory_2_outlined;
       case FurnitureType.diningTable:
         return Icons.table_restaurant_outlined;
+      case FurnitureType.bookshelf:
+        return Icons.menu_book_outlined;
+      case FurnitureType.tvStand:
+        return Icons.tv_outlined;
+      case FurnitureType.coffeeTable:
+        return Icons.local_cafe_outlined;
+      case FurnitureType.nightstand:
+        return Icons.nightlight_outlined;
+      case FurnitureType.stool:
+        return Icons.chair_outlined;
+      case FurnitureType.rug:
+        return Icons.texture;
+      case FurnitureType.refrigerator:
+        return Icons.kitchen_outlined;
+      case FurnitureType.plant:
+        return Icons.local_florist_outlined;
       case FurnitureType.custom:
         return Icons.category_outlined;
     }
@@ -38,6 +54,22 @@ extension FurnitureTypeStyle on FurnitureType {
         return const Color(0xFFD7C5BB);
       case FurnitureType.diningTable:
         return const Color(0xFFE2D8A9);
+      case FurnitureType.bookshelf:
+        return const Color(0xFFCDB79E);
+      case FurnitureType.tvStand:
+        return const Color(0xFFC9B6A3);
+      case FurnitureType.coffeeTable:
+        return const Color(0xFFDCC9A6);
+      case FurnitureType.nightstand:
+        return const Color(0xFFD6C3B0);
+      case FurnitureType.stool:
+        return const Color(0xFFBFCBC2);
+      case FurnitureType.rug:
+        return const Color(0xFFD9C2C6);
+      case FurnitureType.refrigerator:
+        return const Color(0xFFC7D2D8);
+      case FurnitureType.plant:
+        return const Color(0xFFB5CBA8);
       case FurnitureType.custom:
         return const Color(0xFFD0C7E8);
     }
@@ -47,17 +79,37 @@ extension FurnitureTypeStyle on FurnitureType {
     switch (this) {
       case FurnitureType.bed:
         return FurnitureCategory.sleeping;
+      case FurnitureType.nightstand:
+        return FurnitureCategory.sleeping;
       case FurnitureType.sofa:
       case FurnitureType.chair:
+      case FurnitureType.stool:
         return FurnitureCategory.seating;
       case FurnitureType.desk:
         return FurnitureCategory.work;
       case FurnitureType.wardrobe:
+      case FurnitureType.bookshelf:
+      case FurnitureType.tvStand:
+      case FurnitureType.refrigerator:
         return FurnitureCategory.storage;
       case FurnitureType.diningTable:
+      case FurnitureType.coffeeTable:
         return FurnitureCategory.dining;
+      case FurnitureType.rug:
+      case FurnitureType.plant:
       case FurnitureType.custom:
         return FurnitureCategory.other;
+    }
+  }
+
+  /// Karpet dan tanaman boleh bertumpuk dengan furnitur lain.
+  bool get allowsFloorOverlap {
+    switch (this) {
+      case FurnitureType.rug:
+      case FurnitureType.plant:
+        return true;
+      default:
+        return false;
     }
   }
 }

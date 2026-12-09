@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/builder_strings.dart';
 import '../../core/l10n/language_controller.dart';
@@ -52,6 +52,7 @@ class FurnitureBuilderScreen extends StatefulWidget {
 class _FurnitureBuilderScreenState extends State<FurnitureBuilderScreen> {
   late RoomPath _path = _initialPath(widget.item);
   late FurnitureMaterial _material = widget.item.material;
+  late int? _colorValue = widget.item.colorValue;
 
   late final TextEditingController _name = TextEditingController(
     text: widget.item.customName ?? '',
@@ -139,8 +140,25 @@ class _FurnitureBuilderScreenState extends State<FurnitureBuilderScreen> {
       case 3:
         next = RoomPath.fromPoints(FurnitureShape.lShape.points(w, l));
         break;
-      default:
+      case 4:
         next = RoomPath.fromPoints(FurnitureShape.uShape.points(w, l));
+        break;
+      case 5:
+        next = RoomPath.fromPoints([
+          RoomPoint(w * 0.2, 0),
+          RoomPoint(w * 0.8, 0),
+          RoomPoint(w, l),
+          RoomPoint(0, l),
+        ]);
+        break;
+      default:
+        next = RoomPath.fromPoints([
+          for (var i = 0; i < 6; i++)
+            RoomPoint(
+              w / 2 + w / 2 * math.cos(math.pi / 3 * i),
+              l / 2 + l / 2 * math.sin(math.pi / 3 * i),
+            ),
+        ]);
         break;
     }
 
@@ -187,6 +205,8 @@ class _FurnitureBuilderScreenState extends State<FurnitureBuilderScreen> {
       heightCm: h,
       thicknessCm: t,
       material: _material,
+      colorValue: _colorValue,
+      clearColorValue: _colorValue == null,
     );
 
     final name = _name.text.trim();
@@ -256,7 +276,9 @@ class _FurnitureBuilderScreenState extends State<FurnitureBuilderScreen> {
               size: Size.infinite,
               painter: _PreviewPainter(
                 path: _path,
-                color: _material.color,
+                color: _colorValue == null
+                    ? _material.color
+                    : Color(_colorValue!),
                 unit: _unit,
                 valid: valid,
               ),
@@ -281,6 +303,14 @@ class _FurnitureBuilderScreenState extends State<FurnitureBuilderScreen> {
               ),
               ActionChip(label: Text(s.presetL), onPressed: () => _preset(3)),
               ActionChip(label: Text(s.presetU), onPressed: () => _preset(4)),
+              ActionChip(
+                label: Text(s.presetTrapezoid),
+                onPressed: () => _preset(5),
+              ),
+              ActionChip(
+                label: Text(s.presetHexagon),
+                onPressed: () => _preset(6),
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -336,6 +366,51 @@ class _FurnitureBuilderScreenState extends State<FurnitureBuilderScreen> {
                   label: Text(s.materialName(material)),
                   selected: _material == material,
                   onSelected: (_) => setState(() => _material = material),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            s.colorLabel,
+            style: const TextStyle(
+              color: AppColors.forest,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ChoiceChip(
+                label: Text(s.autoColor),
+                selected: _colorValue == null,
+                onSelected: (_) => setState(() => _colorValue = null),
+              ),
+              for (final color in _furniturePalette)
+                Semantics(
+                  button: true,
+                  selected: _colorValue == color.toARGB32(),
+                  label: '#${_hexColor(color)}',
+                  child: InkWell(
+                    onTap: () => setState(() => _colorValue = color.toARGB32()),
+                    customBorder: const CircleBorder(),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: _colorValue == color.toARGB32()
+                              ? AppColors.forest
+                              : AppColors.line,
+                          width: _colorValue == color.toARGB32() ? 2.5 : 1,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
             ],
           ),
@@ -415,6 +490,24 @@ class _FurnitureBuilderScreenState extends State<FurnitureBuilderScreen> {
     );
   }
 }
+
+/// Palet warna siap pakai untuk furnitur.
+const List<Color> _furniturePalette = [
+  Color(0xFFC49A6C),
+  Color(0xFF8B5E3C),
+  Color(0xFFF2EDE3),
+  Color(0xFFBFC8CE),
+  Color(0xFF7C93B8),
+  Color(0xFF6E9C8F),
+  Color(0xFF9FBF8F),
+  Color(0xFFD68F86),
+  Color(0xFFE3C05B),
+  Color(0xFF5C6470),
+  Color(0xFF2F3E46),
+];
+
+String _hexColor(Color color) =>
+    color.toARGB32().toRadixString(16).substring(2);
 
 class _InfoRow extends StatelessWidget {
   const _InfoRow({required this.label, required this.value});

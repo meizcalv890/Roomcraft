@@ -6,13 +6,10 @@ extension ProStrings on AppStrings {
 
   String get proToolsTooltip => _s('Pro tools', 'Alat profesional');
   String get cutListMenu => _s('Cut list & materials', 'Daftar potong & bahan');
-  String get clearanceMenu => _s('Clearance check', 'Cek jarak & lorong');
-  String get exportSvgMenu => _s('Export SVG (1:1 cm)', 'Ekspor SVG (1:1 cm)');
   String get snapObjects => _s('Magnet', 'Magnet');
 
   String get cutListTitle =>
       _s('Cut list & materials', 'Daftar potong & bahan');
-  String get clearanceTitle => _s('Clearance check', 'Cek jarak & lorong');
   String get noFurnitureYet =>
       _s('No furniture in the plan yet.', 'Belum ada furnitur di denah.');
 
@@ -38,19 +35,4 @@ extension ProStrings on AppStrings {
   );
   String get copyText => _s('Copy as text', 'Salin sebagai teks');
   String get copiedText => _s('Copied to clipboard', 'Tersalin ke papan klip');
-
-  String minGapLabel(String value) =>
-      _s('Minimum gap: $value', 'Jarak minimum: $value');
-  String gapBetween(String a, String b, String cm) =>
-      _s('$a ↔ $b: $cm cm', '$a ↔ $b: $cm cm');
-  String gapToEdge(String a, String cm) =>
-      _s('$a ↔ room edge: $cm cm', '$a ↔ tepi ruangan: $cm cm');
-  String get allClear => _s(
-    'All gaps are at least the minimum.',
-    'Semua celah memenuhi jarak minimum.',
-  );
-  String get gapNote => _s(
-    'Gaps use each object\'s bounding box. 0 means overlapping.',
-    'Celah dihitung dari kotak pembatas tiap objek. 0 berarti bertumpuk.',
-  );
 }

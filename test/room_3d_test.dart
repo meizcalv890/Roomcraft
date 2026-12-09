@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:roomcraft/features/editor/editor_screen.dart';
 import 'package:roomcraft/features/editor/furniture_item.dart';
@@ -82,12 +82,6 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: EditorScreen(project: project)));
     await tester.pump();
 
-    expect(find.byType(RoomCanvas), findsOneWidget);
-    expect(find.byType(Room3DView), findsNothing);
-
-    await tester.tap(find.text('3D'));
-    await tester.pump();
-
     expect(find.byType(Room3DView), findsOneWidget);
     expect(find.byType(RoomCanvas), findsNothing);
 
@@ -96,6 +90,12 @@ void main() {
 
     expect(find.byType(RoomCanvas), findsOneWidget);
     expect(find.byType(Room3DView), findsNothing);
+
+    await tester.tap(find.text('3D'));
+    await tester.pump();
+
+    expect(find.byType(Room3DView), findsOneWidget);
+    expect(find.byType(RoomCanvas), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

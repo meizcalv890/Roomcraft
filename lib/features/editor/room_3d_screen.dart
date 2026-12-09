@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/language_controller.dart';
 import '../../core/l10n/view3d_strings.dart';
@@ -204,7 +204,7 @@ _ItemModel _meshModel(FurnitureItem item, FurnitureModel model) {
     final t = part.triangles;
     final color = part.colorValue != null
         ? Color(part.colorValue!)
-        : item.material.color;
+        : item.paintColor;
 
     final pts = <_V3>[
       for (var i = 0; i + 2 < v.length; i += 3) map(v[i], v[i + 1], v[i + 2]),
@@ -238,6 +238,7 @@ _ItemModel _meshModel(FurnitureItem item, FurnitureModel model) {
     faceCenters: centers,
   );
 }
+
 /// Kotak yang menempel di dinding. [start] titik kiri dinding (dilihat dari
 /// dalam ruangan), [dir] arah ke kanan, [n] normal ke dalam ruangan.
 _ItemModel _wallBox(
@@ -358,10 +359,10 @@ List<_ItemModel> _wallItemModels(RoomProjectDraft project, List<Offset> plan) {
         color = const Color(0xFFBFD9E6);
       } else if (item.openingKind == 'door') {
         depth = 2;
-        color = item.material.color;
+        color = item.paintColor;
       } else {
         depth = item.heightCm > 0 ? item.heightCm.clamp(1.0, 100.0) : 5.0;
-        color = item.material.color;
+        color = item.paintColor;
       }
 
       models.add(_wallBox(start, dir, n, x0, x1, yb, yt, depth, color));
@@ -435,7 +436,7 @@ class _Scene {
 
       items.add(
         _ItemModel(
-          _prism(_itemPlan(item), 0, h, item.material.color),
+          _prism(_itemPlan(item), item.elevationCm, h, item.paintColor),
           _V3(
             item.xCm + item.effectiveWidthCm / 2,
             h / 2,
@@ -664,9 +665,8 @@ class _Room3DViewState extends State<Room3DView> {
 
     final order = List<_ItemModel>.of(_scene.items)
       ..sort(
-        (a, b) => (cam.pos - a.center).length.compareTo(
-          (cam.pos - b.center).length,
-        ),
+        (a, b) =>
+            (cam.pos - a.center).length.compareTo((cam.pos - b.center).length),
       );
 
     for (final item in order) {
@@ -823,8 +823,7 @@ class _Room3DViewState extends State<Room3DView> {
                         ? null
                         : (details) => _handleTap(details, size),
                     onDoubleTap: _reset,
-                    onScaleStart: (details) =>
-                        _handleScaleStart(details, size),
+                    onScaleStart: (details) => _handleScaleStart(details, size),
                     onScaleUpdate: (details) =>
                         _handleScaleUpdate(details, size),
                     onScaleEnd: _handleScaleEnd,
@@ -1102,7 +1101,7 @@ class _ScenePainter extends CustomPainter {
       canvas.drawPath(path, edge);
     }
   }
-  
+
   bool _facesCamera(_Face face, _Camera cam) {
     return face.normal.dot(cam.pos - face.points.first) > 0;
   }

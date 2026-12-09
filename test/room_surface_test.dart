@@ -100,4 +100,27 @@ void main() {
 
     expect(restored.surfaces.single.name, 'Utara');
   });
+
+  test('item pindah antar dinding', () {
+    const item = FurnitureItem(
+      id: 'door1',
+      type: FurnitureType.custom,
+      xCm: 10,
+      yCm: 0,
+      widthCm: 90,
+      lengthCm: 210,
+      openingKind: 'door',
+    );
+    final a = RoomSurface.wall(id: 'a', name: 'A').copyWith(items: [item]);
+    final b = RoomSurface.wall(id: 'b', name: 'B');
+    final a2 = a.copyWith(
+      items: [
+        for (final it in a.items)
+          if (it.id != item.id) it,
+      ],
+    );
+    final b2 = b.copyWith(items: [...b.items, item]);
+    expect(a2.items, isEmpty);
+    expect(b2.items.single.openingKind, 'door');
+  });
 }

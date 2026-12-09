@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/language_controller.dart';
 import '../../core/l10n/pro_view_strings.dart';
@@ -402,7 +402,7 @@ class _MeasurePainter extends CustomPainter {
 
       canvas.drawPath(
         path,
-        Paint()..color = item.material.color.withValues(alpha: 0.7),
+        Paint()..color = item.paintColor.withValues(alpha: 0.7),
       );
       canvas.drawPath(
         path,
@@ -553,7 +553,7 @@ class _ElevationScreenState extends State<ElevationScreen> {
             spanCm: item.widthCm,
             heightCm: h,
             thicknessCm: item.thicknessCm,
-            color: item.material.color,
+            color: item.paintColor,
             gridCm: _grid,
           ),
           const SizedBox(height: 12),
@@ -562,7 +562,7 @@ class _ElevationScreenState extends State<ElevationScreen> {
             spanCm: item.lengthCm,
             heightCm: h,
             thicknessCm: item.thicknessCm,
-            color: item.material.color,
+            color: item.paintColor,
             gridCm: _grid,
           ),
           const SizedBox(height: 12),

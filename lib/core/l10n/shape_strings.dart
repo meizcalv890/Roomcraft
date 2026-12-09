@@ -35,6 +35,8 @@ extension ShapeStrings on AppStrings {
   String get presetU => _s('U-shape', 'Bentuk U');
   String get presetRounded => _s('Rounded rectangle', 'Persegi membulat');
   String get presetCircle => _s('Circle', 'Lingkaran');
+  String get presetTrapezoid => _s('Trapezoid', 'Trapesium');
+  String get presetHexagon => _s('Hexagon', 'Segi enam');
 
   String get shapeHint => _s(
     'Drag a point to move it · drag ◇ to curve an edge · tap an edge to select it',
