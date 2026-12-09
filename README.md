@@ -1,125 +1,85 @@
 # Roomcraft
 
-**An offline room and furniture planning application built with Flutter.**
+**Plan rooms. Design furniture. Visualize your space.**
 
-Roomcraft helps interior designers, furniture makers, and DIY enthusiasts plan room layouts, design furniture, and visualize spaces before construction.
+Roomcraft is an offline room and furniture planning application that brings floor planning, furniture design, measurements, and 3D visualization into one workspace.
 
-It supports free-form room shapes, curved edges, custom wall surfaces, furniture placement, and 3D visualization. All projects are stored locally on your device, so you can work without an internet connection or an account.
+Create custom room layouts, arrange furniture, design custom structures, and explore your ideas before construction. All projects are stored locally on your device.
 
-## The Problem
+## Download
 
-Planning rooms and custom furniture often involves switching between multiple tools for floor plans, measurements, furniture layouts, and construction details.
+Get the latest version from [GitHub Releases](https://github.com/meizcalv890/Roomcraft/releases).
 
-This can make the design process fragmented, time-consuming, and difficult to manage, especially when working with non-standard room shapes, curved walls, or spaces such as areas beneath staircases.
+Download the APK and install it on your Android device.
 
-Roomcraft aims to bring these planning tasks together in one application.
-
-## The Solution
-
-Roomcraft provides an integrated workspace for room planning and furniture design.
-
-You can draw room layouts, configure walls and custom surfaces, arrange furniture, and inspect your designs from multiple perspectives. For furniture makers, the furniture builder and cut list tools help translate designs into practical construction references.
-
-The goal is to make spatial planning more accessible and keep the design workflow organized in one place.
+No account or internet connection is required for normal use.
 
 ## Features
 
 ### Room Planning
-- Draw free-form room layouts using points and curved edges.
-- Edit dimensions by dragging or entering precise measurements.
-- Grid, snapping, and magnetic alignment for easier placement.
+- Create custom room layouts with straight and curved edges.
+- Adjust dimensions through direct manipulation or precise measurements.
+- Grid, snapping, and magnetic alignment.
 - Undo and redo support.
-- Configurable measurement units.
 
-### Walls and Custom Surfaces
+### Walls and Custom Structures
 - Create custom walls and surfaces, including under-stair spaces.
 - Add shelves, cabinets, doors, and windows.
-- Link walls to room edges for consistent 2D and 3D representation.
-- Height-aware collision detection.
+- Configure wall heights and surface dimensions.
 
 ### Furniture Design
 - Arrange furniture using straight or curved shapes.
-- Build furniture using panels, thickness settings, and materials.
-- Import custom 3D models in OBJ and STL formats.
+- Build custom furniture with configurable panels, thickness, and materials.
+- Import 3D models in OBJ and STL formats.
 
 ### Visualization and Tools
-- 2D floor plan and top view.
+- 2D floor plans and top views.
 - Front and side elevations.
-- Interactive 3D visualization with rotation and zoom.
+- Interactive 3D visualization.
 - Two-point measurement tool.
 - Walkway clearance checker.
-- Cut list generation with estimated material waste.
+- Automatic cut list generation with estimated material waste.
 
-### Export and Data Management
-- Export floor plans as PNG and SVG at a 1:1 scale.
-- Export and restore projects through JSON backup files.
-- Keep multiple projects stored locally.
-- Indonesian and English interface.
-- Fully offline operation.
+### Export and Backup
+- Export floor plans as PNG and SVG.
+- Export and restore projects using JSON backup files.
+- Manage multiple projects locally.
 
-## Technology
+## Data and Privacy
 
-Roomcraft is built with **Flutter and Dart**.
+Roomcraft is designed to work offline.
 
-| Technology | Purpose |
-|---|---|
-| Flutter | Cross-platform application development and UI |
-| Dart | Application logic and core functionality |
-| CustomPainter | Custom 2D drawing and rendering |
-| Custom 3D rendering engine | 3D visualization |
-| Hive CE | Local project storage |
-| share_plus | File sharing and export |
-| file_picker | File selection and 3D model import |
+- Projects are stored locally on your device.
+- No account is required.
+- No internet connection is needed for normal application use.
+- Project data is not encrypted.
 
-### Why Flutter?
-
-Flutter provides a consistent UI framework and allows the application to be developed from a single codebase. Dart offers a structured programming environment for managing the application's features and logic.
-
-CustomPainter was chosen to provide direct control over 2D rendering, while a custom 3D rendering engine gives Roomcraft flexibility in handling room geometry and furniture visualization.
-
-Hive CE provides local storage without requiring a remote database or internet connection.
-
-## Getting Started
-
-### Download
-
-1. Open the [Releases](../../releases) page.
-2. Download the latest available APK.
-3. Install the APK on your Android device.
-4. Open Roomcraft and start creating a project.
-
-No account or internet connection is required for normal use.
-
-### Basic Usage
-
-1. **Create a project** — Start a new room planning project.
-2. **Draw the room** — Define the room shape using points, dimensions, and curved edges.
-3. **Configure walls** — Add walls and custom surfaces where needed.
-4. **Add furniture** — Place furniture from the catalog or build custom furniture.
-5. **Inspect the design** — Switch between 2D, elevation, and 3D views.
-6. **Use measurement tools** — Check distances, clearances, and furniture placement.
-7. **Export or back up** — Save visual exports or create a JSON backup of your projects.
+**Important:** Keep regular backups of your projects to prevent data loss.
 
 ## Backup and Restore
 
-Roomcraft stores project data locally on your device.
+Roomcraft provides a built-in backup and restore system.
 
-To protect your work:
+- **Backup:** Export your projects as a JSON file from the home screen.
+- **Restore:** Import your backup by pasting its contents into the restore function.
 
-- **Backup:** Open the backup option on the home screen to export your projects into a JSON file.
-- **Restore:** Paste the contents of a backup file into the restore function.
+Restoring a backup does not overwrite existing projects. Exact duplicates are skipped, while different projects are added as copies.
 
-Restoring projects does not overwrite existing data. Exact duplicates are skipped, while different projects are added as copies.
-
-## Limitations
+## Current Limitations
 
 - Curved room edges are not yet represented in the 3D view.
-- 3D model import currently supports OBJ and STL only.
+- 3D model imports support OBJ and STL formats only.
 - Imported model textures and original colors are not preserved.
 - Complex 3D models may be simplified for performance.
 - Large backup files may fail during text-based restoration.
-- Local project data is not encrypted.
+- Locally stored project data is not encrypted.
 
-## License
+## Language Support
 
-Not specified yet.
+Roomcraft supports:
+- English
+- Bahasa Indonesia
+
+---
+
+**Roomcraft** — A practical workspace for planning spaces and designing furniture.
