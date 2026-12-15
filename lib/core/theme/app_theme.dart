@@ -8,8 +8,15 @@ class AppColors {
   static const sand = Color(0xFFE6D7B7);
   static const ivory = Color(0xFFF7F5F0);
   static const sage = Color(0xFFA7B4A0);
-  static const muted = Color(0xFF777B73);
+
+  // Teks sekunder. 5.6:1 di atas ivory, jadi tetap lolos WCAG AA
+  // meski dipakai untuk label kecil.
+  static const muted = Color(0xFF5F6459);
   static const line = Color(0xFFE5E2D9);
+
+  // Garis untuk kontrol yang harus terlihat (input, chip, tombol outline).
+  // 3:1 di atas putih, sesuai WCAG 1.4.11.
+  static const lineStrong = Color(0xFF9C9585);
   static const white = Color(0xFFFFFFFF);
   static const danger = Color(0xFFB94E42);
 
@@ -18,6 +25,11 @@ class AppColors {
   static const canvasRoom = Color(0xFFFFFEFA);
   static const gridMinor = Color(0xFFE9E5DB);
   static const gridMajor = Color(0xFFD9D4C8);
+  static const sandTint = Color(0xFFEEE9DE);
+  static const warningBg = Color(0xFFFFF1D6);
+  static const warningBorder = Color(0xFFE8C47C);
+  static const warningIcon = Color(0xFF8A5A00);
+  static const warningText = Color(0xFF684500);
 }
 
 class AppTheme {
@@ -38,6 +50,9 @@ class AppTheme {
         secondary: AppColors.sage,
         surface: AppColors.ivory,
         error: AppColors.danger,
+        // Garis kontrol harus terlihat: 3:1 di atas putih.
+        outline: AppColors.lineStrong,
+        outlineVariant: AppColors.line,
       ),
       scaffoldBackgroundColor: AppColors.ivory,
       fontFamily: 'Roboto',
@@ -65,11 +80,11 @@ class AppTheme {
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.line),
+          borderSide: const BorderSide(color: AppColors.lineStrong),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.line),
+          borderSide: const BorderSide(color: AppColors.lineStrong),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
@@ -100,11 +115,31 @@ class AppTheme {
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.forest,
           minimumSize: const Size(0, 48),
-          side: const BorderSide(color: AppColors.line),
+          side: const BorderSide(color: AppColors.lineStrong),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
         ),
+      ),
+      // Chip pilihan: terpilih = pasir hangat + teks forest (bukan blok
+      // hijau gelap) supaya tetap kalem dan ikon di dalamnya tetap terbaca.
+      chipTheme: ChipThemeData(
+        backgroundColor: AppColors.white,
+        selectedColor: AppColors.sand,
+        side: const BorderSide(color: AppColors.lineStrong),
+        labelStyle: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: AppColors.forest,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: AppColors.forest,
+        ),
+        showCheckmark: false,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
       textTheme: const TextTheme(
         headlineMedium: TextStyle(

@@ -660,7 +660,7 @@ class _SurfaceEditorScreenState extends State<SurfaceEditorScreen> {
               Text(
                 '${unit.formatValue(_surface.widthCm)} × '
                 '${unit.formatValue(_surface.heightCm)} ${unit.symbol}',
-                style: const TextStyle(fontSize: 10, color: AppColors.muted),
+                style: const TextStyle(fontSize: 11, color: AppColors.muted),
               ),
             ],
           ),
@@ -687,15 +687,15 @@ class _SurfaceEditorScreenState extends State<SurfaceEditorScreen> {
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFFF1D6),
+                    color: AppColors.warningBg,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE8C47C)),
+                    border: Border.all(color: AppColors.warningBorder),
                   ),
                   child: Text(
                     s.outsideSurface,
                     style: const TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF684500),
+                      fontSize: 12,
+                      color: AppColors.warningText,
                     ),
                   ),
                 )
@@ -715,7 +715,7 @@ class _SurfaceEditorScreenState extends State<SurfaceEditorScreen> {
                         Text(
                           s.autosaved,
                           style: const TextStyle(
-                            fontSize: 10,
+                            fontSize: 11,
                             color: AppColors.muted,
                           ),
                         ),
@@ -1027,9 +1027,9 @@ class _SurfaceEditorScreenState extends State<SurfaceEditorScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 18),
+            Icon(icon, size: 19),
             const SizedBox(height: 2),
-            Text(label, style: const TextStyle(fontSize: 9)),
+            Text(label, style: const TextStyle(fontSize: 10)),
           ],
         ),
       );
@@ -1069,13 +1069,13 @@ class _SurfaceEditorScreenState extends State<SurfaceEditorScreen> {
           const SizedBox(height: 2),
           Text(
             distances,
-            style: const TextStyle(color: AppColors.muted, fontSize: 10),
+            style: const TextStyle(color: AppColors.muted, fontSize: 11),
           ),
           if (!item.isOpening) ...[
             const SizedBox(height: 2),
             Text(
               s.wallDepthNote,
-              style: const TextStyle(color: AppColors.muted, fontSize: 9),
+              style: const TextStyle(color: AppColors.muted, fontSize: 10),
             ),
           ],
           const SizedBox(height: 4),

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 
+import '../../features/editor/furniture_item.dart';
 import '../../features/editor/room_project_draft.dart';
 
 class RoomcraftStorage {
@@ -28,6 +29,50 @@ class RoomcraftStorage {
 
   static Future<void> saveUnitCode(String code) async {
     await _box.put(_unitKey, code);
+  }
+
+  static const String _assetsKey = 'imported_assets';
+
+  static List<FurnitureItem> loadImportedAssets() {
+    final raw = _box.get(_assetsKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return [];
+      return [
+        for (final item in decoded)
+          if (item is Map)
+            FurnitureItem.fromJson(Map<String, dynamic>.from(item)),
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> saveImportedAsset(FurnitureItem item) {
+    return _enqueueWrite(() async {
+      final list = loadImportedAssets();
+      final i = list.indexWhere((e) => e.id == item.id);
+      if (i == -1) {
+        list.insert(0, item);
+      } else {
+        list[i] = item;
+      }
+      await _box.put(
+        _assetsKey,
+        jsonEncode([for (final e in list) e.toJson()]),
+      );
+    });
+  }
+
+  static Future<void> deleteImportedAsset(String id) {
+    return _enqueueWrite(() async {
+      final list = loadImportedAssets()..removeWhere((e) => e.id == id);
+      await _box.put(
+        _assetsKey,
+        jsonEncode([for (final e in list) e.toJson()]),
+      );
+    });
   }
 
   static Future<void> _writeQueue = Future<void>.value();

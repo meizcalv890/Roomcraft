@@ -501,7 +501,7 @@ class _ElevationScreenState extends State<ElevationScreen> {
             ),
             Text(
               s.elevationTitle,
-              style: const TextStyle(fontSize: 10, color: AppColors.muted),
+              style: const TextStyle(fontSize: 11, color: AppColors.muted),
             ),
           ],
         ),

@@ -49,9 +49,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _loadProjects() async {
@@ -241,7 +240,7 @@ class _HomeScreenState extends State<HomeScreen> {
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.danger,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.white,
               ),
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: Text(s.delete),
@@ -311,27 +310,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'ROOMCRAFT',
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                letterSpacing: 1.2,
-                                fontSize: 17,
-                              ),
-                            ),
-                            Text(
-                              s.tagline,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                letterSpacing: 1.05,
-                                color: AppColors.muted,
-                                fontSize: 9,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'Roomcraft',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontSize: 18,
+                            letterSpacing: -0.2,
+                          ),
                         ),
                       ),
                       const BackupButton(),
@@ -348,57 +332,26 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.white.withValues(alpha: 0.10),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.architecture_rounded,
-                                size: 14,
-                                color: AppColors.sand,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                s.heroBadge,
-                                style: const TextStyle(
-                                  color: AppColors.sand,
-                                  fontSize: 10,
-                                  letterSpacing: 1,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 20),
                         Text(
                           s.heroTitle,
                           style: const TextStyle(
                             color: AppColors.white,
-                            fontSize: 32,
-                            height: 1.12,
-                            letterSpacing: -1,
+                            fontSize: 26,
+                            height: 1.2,
+                            letterSpacing: -0.6,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
                         Text(
                           s.heroSubtitle,
                           style: TextStyle(
-                            color: AppColors.white.withValues(alpha: 0.72),
+                            color: AppColors.white.withValues(alpha: 0.78),
                             fontSize: 13,
-                            height: 1.6,
+                            height: 1.55,
                           ),
                         ),
-                        const SizedBox(height: 22),
+                        const SizedBox(height: 20),
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton.icon(
@@ -427,9 +380,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         _loading
                             ? s.loadingCaps
                             : s.projectsCount(_projects.length),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          letterSpacing: 1,
+                        style: theme.textTheme.labelMedium?.copyWith(
                           color: AppColors.muted,
+                          fontSize: 12,
                         ),
                       ),
                     ],
@@ -461,7 +414,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Container(
                     padding: const EdgeInsets.all(17),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEEE9DE),
+                      color: AppColors.sandTint,
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Row(
@@ -498,18 +451,6 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Center(
-                    child: Text(
-                      s.footer,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        letterSpacing: 1,
-                        color: AppColors.muted,
-                        fontSize: 9,
-                      ),
                     ),
                   ),
                 ]),
@@ -561,10 +502,7 @@ class _LoadErrorCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 14),
-          OutlinedButton(
-            onPressed: onRecover,
-            child: Text(s.backupAndReset),
-          ),
+          OutlinedButton(onPressed: onRecover, child: Text(s.backupAndReset)),
         ],
       ),
     );
@@ -626,7 +564,7 @@ class _EmptyProjects extends StatelessWidget {
           OutlinedButton.icon(
             onPressed: onCreate,
             icon: const Icon(Icons.add_rounded),
-            label: Text(s.startRoom),
+            label: Text(s.createNewProject),
           ),
         ],
       ),
@@ -769,10 +707,13 @@ class _ProjectCard extends StatelessWidget {
                   PopupMenuItem(
                     value: 'delete',
                     child: ListTile(
-                      leading: const Icon(Icons.delete_outline, color: Colors.red),
+                      leading: const Icon(
+                        Icons.delete_outline,
+                        color: AppColors.danger,
+                      ),
                       title: Text(
                         s.deleteProject,
-                        style: const TextStyle(color: Colors.red),
+                        style: const TextStyle(color: AppColors.danger),
                       ),
                       contentPadding: EdgeInsets.zero,
                     ),

@@ -538,7 +538,7 @@ class RoomCanvasPainter extends CustomPainter {
         canvas,
         label(x),
         Offset(px, margin - 11 * uiScale),
-        fontSize: 8.5,
+        fontSize: 9.5,
         centered: true,
         color: AppColors.muted,
       );
@@ -558,7 +558,7 @@ class RoomCanvasPainter extends CustomPainter {
         canvas,
         label(y),
         Offset(margin - 16 * uiScale, py),
-        fontSize: 8.5,
+        fontSize: 9.5,
         centered: true,
         color: AppColors.muted,
       );

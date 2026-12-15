@@ -127,7 +127,7 @@ class _SurfacesScreenState extends State<SurfacesScreen> {
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.danger,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.white,
               ),
               onPressed: () => Navigator.pop(dialogContext, true),
               child: Text(s.delete),

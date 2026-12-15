@@ -920,7 +920,7 @@ class Room3DScreen extends StatelessWidget {
             ),
             Text(
               s.view3dTitle,
-              style: const TextStyle(fontSize: 10, color: AppColors.muted),
+              style: const TextStyle(fontSize: 11, color: AppColors.muted),
             ),
           ],
         ),
@@ -959,7 +959,10 @@ class _ScenePainter extends CustomPainter {
   final FurnitureItem? selectedItem;
 
   static final _V3 _light = const _V3(-0.45, 0.8, 0.4).unit;
-  static const Color _selectedColor = Color(0xFF4C8DFF);
+
+  // Aksen seleksi hangat (terakota) agar tetap terlihat di furnitur terang
+  // maupun gelap, tanpa memakai biru yang keluar dari palet aplikasi.
+  static const Color _selectedColor = Color(0xFFC2410C);
 
   @override
   void paint(Canvas canvas, Size size) {

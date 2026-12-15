@@ -547,6 +547,36 @@ void _limitParts(List<MeshPart> parts, int limit) {
   }
 }
 
+/// Pilih orientasi otomatis (Y-up vs Z-up) lalu normalisasi.
+BuiltModel? buildModelAuto(RawMesh raw, {int maxTriangles = 6000}) {
+  final a = buildModel(
+    raw,
+    zUp: false,
+    quarterTurns: 0,
+    maxTriangles: maxTriangles,
+  );
+  final b = buildModel(
+    raw,
+    zUp: true,
+    quarterTurns: 0,
+    maxTriangles: maxTriangles,
+  );
+  if (a == null) return b;
+  if (b == null) return a;
+
+  double score(BuiltModel m) {
+    final foot = math.max(m.sizeX, m.sizeZ);
+    final h = m.sizeY;
+    if (foot < 1e-9) return -1;
+    final r = h / foot;
+    if (r < 0.03) return -1;
+    if (r > 30) return -0.5;
+    return 1.0 - (r - 1.0).abs() * 0.05;
+  }
+
+  return score(b) > score(a) ? b : a;
+}
+
 /// Mengubah jaring mentah menjadi model tersimpan.
 /// [zUp]: sumbu atas model adalah Z (umum pada CAD dan STL).
 /// [quarterTurns]: putaran 90° pada sumbu tegak.

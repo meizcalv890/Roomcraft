@@ -45,41 +45,27 @@ class AppStrings {
   // ------------------------------------------------------------------
   // Beranda
   // ------------------------------------------------------------------
-  String get tagline =>
-      _t('YOUR PERSONAL ROOM PLANNER', 'PERENCANA RUANG PRIBADIMU');
-  String get heroBadge => _t('DESIGN YOUR SPACE', 'RANCANG RUANGMU');
   String get heroTitle =>
-      _t('A room that\nfeels like you.', 'Ruang yang\nterasa seperti dirimu.');
+      _t('Plan a room,\nwithout the fuss.', 'Rancang ruangan,\ntanpa ribet.');
   String get heroSubtitle => _t(
-    'Plan your room, arrange your furniture, '
-        'and make every corner count.',
-    'Rancang ruanganmu, tata furniturnya, '
-        'dan manfaatkan setiap sudutnya.',
+    'Set the room size, arrange furniture, then save the layout.',
+    'Atur ukuran ruangan, tata furnitur, lalu simpan denahnya.',
   );
   String get createNewProject => _t('Create new project', 'Buat proyek baru');
   String get myProjects => _t('My projects', 'Proyek saya');
-  String get loadingCaps => _t('LOADING...', 'MEMUAT...');
-  String projectsCount(int n) => _t('$n PROJECTS', '$n PROYEK');
+  String get loadingCaps => _t('Loading…', 'Memuat…');
+  String projectsCount(int n) => _t('$n projects', '$n proyek');
 
-  String get emptyTitle => _t('Your canvas awaits', 'Kanvasmu menunggu');
+  String get emptyTitle => _t('No projects yet', 'Belum ada proyek');
   String get emptyBody => _t(
-    'Create your first room and start planning '
-        'a space that works for you.',
-    'Buat ruangan pertamamu dan mulai merancang '
-        'ruang yang sesuai untukmu.',
+    'Create your first project to start measuring and arranging a room.',
+    'Buat proyek pertama untuk mulai mengukur dan menata ruangan.',
   );
-  String get startRoom => _t('Start a room', 'Mulai ruangan');
 
-  String get tipTitle => _t('A little design tip', 'Tips desain singkat');
+  String get tipTitle => _t('Measure first', 'Ukur dulu');
   String get tipBody => _t(
-    'Measure your room before arranging '
-        'furniture for a more accurate layout.',
-    'Ukur ruanganmu sebelum menata furnitur '
-        'agar tata letaknya lebih akurat.',
-  );
-  String get footer => _t(
-    'DESIGNED FOR YOUR SPACE  ·  ROOMCRAFT',
-    'DIRANCANG UNTUK RUANGMU  ·  ROOMCRAFT',
+    'Note the room length and width before placing furniture so the layout fits.',
+    'Catat panjang dan lebar ruangan sebelum menaruh furnitur agar denahnya pas.',
   );
 
   String get loadErrorTitle =>
@@ -307,19 +293,22 @@ class AppStrings {
   // ------------------------------------------------------------------
   // Editor
   // ------------------------------------------------------------------
-  String get workspaceTitle =>
-      _t('ROOM DESIGN WORKSPACE', 'RUANG KERJA DESAIN RUANGAN');
-  String get plan2d => _t('2D PLAN', 'DENAH 2D');
+  String get workspaceHint => _t(
+    'Tap a piece to edit it · drag to move',
+    'Ketuk furnitur untuk mengubah · geser untuk memindah',
+  );
+  String get toolsLabel => _t('Tools', 'Alat');
+  String get plan2d => _t('2D plan', 'Denah 2D');
   String get exportTooltip =>
       _t('Export and share design', 'Ekspor dan bagikan desain');
 
-  String get metricDimensions => _t('DIMENSIONS', 'DIMENSI');
-  String get metricArea => _t('AREA', 'LUAS');
-  String get metricFurniture => _t('FURNITURE', 'FURNITUR');
+  String get metricDimensions => _t('Dimensions', 'Dimensi');
+  String get metricArea => _t('Area', 'Luas');
+  String get metricFurniture => _t('Furniture', 'Furnitur');
   String objectsCount(int n) => _t('$n items', '$n objek');
 
   String get grid => _t('Grid', 'Grid');
-  String get snap => _t('Snap', 'Snap');
+  String get snap => _t('Step', 'Langkah');
   String get snapOff => _t('Off', 'Mati');
 
   String get addFurniture => _t('Add furniture', 'Tambah furnitur');
@@ -333,11 +322,9 @@ class AppStrings {
   String get toolAdjust => _t('Adjust', 'Atur');
   String get toolDelete => _t('Delete', 'Hapus');
 
-  String positionInfo(int left, int top, int right, int bottom) => _t(
-    'From plan edge — left $left · top $top · '
-        'right $right · bottom $bottom cm',
-    'Dari tepi denah — kiri $left · atas $top · '
-        'kanan $right · bawah $bottom cm',
+  String positionInfo(int left, int top) => _t(
+    'From left $left cm · from top $top cm',
+    'Dari kiri $left cm · dari atas $top cm',
   );
 
   String warnOutside(String name) => _t(
@@ -355,10 +342,25 @@ class AppStrings {
   String get searchHint => _t('Search furniture...', 'Cari furnitur...');
   String get furnitureNotFound =>
       _t('No furniture found.', 'Furnitur tidak ditemukan.');
+  String get import3d => _t('Import 3D', 'Impor 3D');
+  String get myAssets => _t('My 3D assets', 'Aset 3D saya');
+  String get import3dHint => _t(
+    'OBJ/STL. Auto-sized to fit the room.',
+    'OBJ/STL. Ukuran otomatis menyesuaikan ruangan.',
+  );
+  String get importFailed =>
+      _t('Could not import this 3D file.', 'Gagal mengimpor file 3D ini.');
+  String get importUnsupported => _t(
+    'Unsupported format. Use OBJ or STL.',
+    'Format tidak didukung. Gunakan OBJ atau STL.',
+  );
+  String get importEmpty =>
+      _t('No 3D mesh found in this file.', 'Tidak ada mesh 3D di file ini.');
+  String get assetDeleted => _t('Asset removed.', 'Aset dihapus.');
 
   String propertiesOf(String name) => _t('$name properties', 'Properti $name');
-  String get posX => _t('Position X (cm)', 'Posisi X (cm)');
-  String get posY => _t('Position Y (cm)', 'Posisi Y (cm)');
+  String get posX => _t('Distance from left (cm)', 'Jarak dari kiri (cm)');
+  String get posY => _t('Distance from top (cm)', 'Jarak dari atas (cm)');
   String get elevationLabel =>
       _t('Height from floor (cm)', 'Tinggi dari lantai (cm)');
   String get widthCm => _t('Width (cm)', 'Lebar (cm)');

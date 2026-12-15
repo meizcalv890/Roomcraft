@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -18,6 +19,7 @@ import '../../core/utils/id_generator.dart';
 import 'furniture_builder.dart';
 import 'furniture_item.dart';
 import 'furniture_style.dart';
+import 'model3d.dart';
 import 'pro_tools.dart';
 import 'pro_views.dart';
 import 'room_3d_screen.dart';
@@ -330,15 +332,7 @@ class _EditorScreenState extends State<EditorScreen>
 
   /// Jarak furnitur ke tepi denah, untuk pemasangan yang presisi.
   String _positionInfo(FurnitureItem item) {
-    final right = widget.project.widthCm - item.rightCm;
-    final bottom = widget.project.lengthCm - item.bottomCm;
-
-    return context.l10n.positionInfo(
-      item.xCm.round(),
-      item.yCm.round(),
-      right.round(),
-      bottom.round(),
-    );
+    return context.l10n.positionInfo(item.xCm.round(), item.yCm.round());
   }
 
   /// Panjang tiap sisi denah lantai (cm), untuk menghubungkan dinding. // FINISH
@@ -698,17 +692,42 @@ class _EditorScreenState extends State<EditorScreen>
   }
 
   Future<void> _showFurnitureCatalog() async {
-    final type = await showModalBottomSheet<FurnitureType>(
+    final result = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.ivory,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => const _FurnitureCatalogSheet(),
+      builder: (_) => _FurnitureCatalogSheet(
+        roomWidthCm: widget.project.widthCm,
+        roomLengthCm: widget.project.lengthCm,
+      ),
     );
 
-    if (type != null && mounted) _addFurniture(type);
+    if (!mounted || result == null) return;
+    if (result is FurnitureType) _addFurniture(result);
+    if (result is FurnitureItem) _addImportedFurniture(result);
+  }
+
+  void _addImportedFurniture(FurnitureItem template) {
+    var item = template.copyWith(id: IdGenerator.next(), xCm: 0, yCm: 0);
+    item = item.fittedTo(widget.project.widthCm, widget.project.lengthCm);
+    final spot = _findFreeSpot(item);
+    item = item.copyWith(xCm: spot.dx, yCm: spot.dy);
+    setState(() {
+      _items.add(item);
+      _selectedId = item.id;
+    });
+    _scheduleSave();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(context.l10n.addedToPlan(item.displayName)),
+          duration: const Duration(milliseconds: 1200),
+        ),
+      );
   }
 
   /// Menyimpan daftar dinding setiap kali editor dinding berubah, tanpa
@@ -907,21 +926,13 @@ class _EditorScreenState extends State<EditorScreen>
         elevation: 0,
         titleSpacing: 0,
         actions: [
-          IconButton(
-            tooltip: s.editShapeTooltip,
-            onPressed: _editRoomShape,
-            icon: const Icon(Icons.architecture),
-          ),
-          IconButton(
-            tooltip: s.surfacesTooltip,
-            onPressed: _openSurfaces,
-            icon: const Icon(Icons.layers_outlined),
-          ),
           PopupMenuButton<String>(
-            tooltip: s.proToolsTooltip,
-            icon: const Icon(Icons.construction_outlined),
             onSelected: (value) {
               switch (value) {
+                case 'shape':
+                  _editRoomShape();
+                case 'surfaces':
+                  _openSurfaces();
                 case 'measure':
                   _openMeasure();
                 case 'elevation':
@@ -931,10 +942,42 @@ class _EditorScreenState extends State<EditorScreen>
               }
             },
             itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'shape',
+                child: _MenuRow(
+                  icon: Icons.architecture,
+                  label: s.editShapeTooltip,
+                ),
+              ),
+              PopupMenuItem(
+                value: 'surfaces',
+                child: _MenuRow(
+                  icon: Icons.layers_outlined,
+                  label: s.surfacesTooltip,
+                ),
+              ),
+              const PopupMenuDivider(),
               PopupMenuItem(value: 'measure', child: Text(s.measureMenu)),
               PopupMenuItem(value: 'elevation', child: Text(s.elevationMenu)),
               PopupMenuItem(value: 'cut', child: Text(s.cutListMenu)),
             ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.tune, size: 20),
+                  const SizedBox(width: 6),
+                  Text(
+                    s.toolsLabel,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
           IconButton(
             tooltip: s.exportTooltip,
@@ -971,10 +1014,11 @@ class _EditorScreenState extends State<EditorScreen>
                         ),
                       ),
                       Text(
-                        s.workspaceTitle,
+                        s.workspaceHint,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 9,
-                          letterSpacing: 1.5,
+                          fontSize: 11,
                           color: AppColors.muted,
                         ),
                       ),
@@ -1199,10 +1243,10 @@ class _Metric extends StatelessWidget {
           Text(
             label,
             style: const TextStyle(
-              fontSize: 9,
-              letterSpacing: 0.7,
+              fontSize: 10,
+              letterSpacing: 0.2,
               color: AppColors.muted,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 4),
@@ -1325,7 +1369,13 @@ class _GridControls extends StatelessWidget {
 /// dan kategori tidak ter-reset ketika sheet dibangun ulang
 /// (mis. saat keyboard muncul).
 class _FurnitureCatalogSheet extends StatefulWidget {
-  const _FurnitureCatalogSheet();
+  const _FurnitureCatalogSheet({
+    required this.roomWidthCm,
+    required this.roomLengthCm,
+  });
+
+  final double roomWidthCm;
+  final double roomLengthCm;
 
   @override
   State<_FurnitureCatalogSheet> createState() => _FurnitureCatalogSheetState();
@@ -1340,19 +1390,130 @@ class _FurnitureCatalogSheetState extends State<_FurnitureCatalogSheet> {
 
   String _query = '';
   FurnitureCategory? _category;
+  List<FurnitureItem> _assets = [];
+  bool _importing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _assets = RoomcraftStorage.loadImportedAssets();
+  }
+
+  static FurnitureItem _assetFromModel(
+    BuiltModel built,
+    String fileName,
+    double roomW,
+    double roomL,
+  ) {
+    final name = fileName.replaceAll(RegExp(r'\.[^.]+$'), '').trim();
+    final maxDim = math.max(built.sizeX, math.max(built.sizeY, built.sizeZ));
+    final limit =
+        math.min(math.min(roomW, roomL) * 0.6, 180.0).clamp(20.0, 180.0);
+    final scale = maxDim > 1e-6 ? limit / maxDim : 1.0;
+    final w = math.max(5.0, built.sizeX * scale);
+    final l = math.max(5.0, built.sizeZ * scale);
+    final h = math.max(5.0, built.sizeY * scale);
+
+    final fp = built.model.footprint();
+    final pts = fp.length >= 3
+        ? fp
+        : const [
+            RoomPoint(0, 0),
+            RoomPoint(1, 0),
+            RoomPoint(1, 1),
+            RoomPoint(0, 1),
+          ];
+    final shapePath =
+        RoomPath.fromPoints([for (final p in pts) RoomPoint(p.x * w, p.y * l)]);
+
+    return FurnitureItem(
+      id: IdGenerator.next(),
+      type: FurnitureType.custom,
+      xCm: 0,
+      yCm: 0,
+      widthCm: w,
+      lengthCm: l,
+      heightCm: h,
+      shape: FurnitureShape.polygon,
+      customPoints: pts,
+      customName: name.isEmpty ? 'Model 3D' : name,
+      shapePath: shapePath,
+      model: built.model,
+    );
+  }
+
+  void _snack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _importAsset() async {
+    if (_importing) return;
+    final s = context.l10n;
+    setState(() => _importing = true);
+    try {
+      final picked = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['obj', 'stl'],
+      );
+      if (picked.isEmpty) return;
+      final bytes = await picked.single.readAsBytes();
+      if (bytes.isEmpty) {
+        _snack(s.importFailed);
+        return;
+      }
+      final fileName = picked.single.name;
+      final parsed = parseModelData(bytes: bytes);
+      if (parsed.error != null) {
+        _snack(
+          parsed.error == parseUnsupported ? s.importUnsupported : s.importEmpty,
+        );
+        return;
+      }
+      final built = buildModelAuto(parsed.mesh!);
+      if (built == null) {
+        _snack(s.importEmpty);
+        return;
+      }
+      final item = _assetFromModel(
+        built,
+        fileName,
+        widget.roomWidthCm,
+        widget.roomLengthCm,
+      );
+      await RoomcraftStorage.saveImportedAsset(item);
+      if (!mounted) return;
+      Navigator.pop(context, item);
+    } catch (_) {
+      _snack(s.importFailed);
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  Future<void> _deleteAsset(FurnitureItem asset) async {
+    await RoomcraftStorage.deleteImportedAsset(asset.id);
+    if (!mounted) return;
+    setState(() => _assets = RoomcraftStorage.loadImportedAssets());
+    _snack(context.l10n.assetDeleted);
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = context.l10n;
+    final q = _query.toLowerCase();
 
     final filtered = FurnitureType.values.where((type) {
-      final matchesQuery = type.label.toLowerCase().contains(
-        _query.toLowerCase(),
-      );
+      final matchesQuery = type.label.toLowerCase().contains(q);
       final matchesCategory = _category == null || type.category == _category;
-
       return matchesQuery && matchesCategory;
     }).toList();
+
+    final assets = _assets
+        .where((a) => a.displayName.toLowerCase().contains(q))
+        .toList();
 
     return SafeArea(
       child: Padding(
@@ -1422,9 +1583,59 @@ class _FurnitureCatalogSheetState extends State<_FurnitureCatalogSheet> {
                     .toList(),
               ),
             ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                FilledButton.tonalIcon(
+                  onPressed: _importing ? null : _importAsset,
+                  icon: _importing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.view_in_ar_outlined),
+                  label: Text(s.import3d),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    s.import3dHint,
+                    style: const TextStyle(color: AppColors.muted, fontSize: 11),
+                  ),
+                ),
+              ],
+            ),
+            if (assets.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                s.myAssets,
+                style: const TextStyle(
+                  color: AppColors.forest,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 92,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: assets.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (context, i) {
+                    final a = assets[i];
+                    return _AssetTile(
+                      item: a,
+                      onTap: () => Navigator.pop(context, a),
+                      onDelete: () => _deleteAsset(a),
+                    );
+                  },
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             Flexible(
-              child: filtered.isEmpty
+              child: filtered.isEmpty && assets.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.all(24),
                       child: Center(child: Text(s.furnitureNotFound)),
@@ -1434,7 +1645,7 @@ class _FurnitureCatalogSheetState extends State<_FurnitureCatalogSheet> {
                       shrinkWrap: true,
                       mainAxisSpacing: 10,
                       crossAxisSpacing: 10,
-                      childAspectRatio: 0.92,
+                      childAspectRatio: 0.76,
                       children: filtered
                           .map(
                             (type) => _CatalogTile(
@@ -1446,6 +1657,70 @@ class _FurnitureCatalogSheetState extends State<_FurnitureCatalogSheet> {
                     ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AssetTile extends StatelessWidget {
+  const _AssetTile({
+    required this.item,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  final FurnitureItem item;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onDelete,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          width: 110,
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            border: Border.all(color: AppColors.line),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.sand,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(Icons.view_in_ar,
+                    color: AppColors.forest, size: 20),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                item.displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.forest,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                '${item.widthCm.round()}x${item.lengthCm.round()} cm',
+                style: const TextStyle(color: AppColors.muted, fontSize: 10),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1476,18 +1751,20 @@ class _CatalogTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 48,
-                height: 48,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
                   color: type.color.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(13),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(type.icon, color: AppColors.forest, size: 26),
+                child: Icon(type.icon, color: AppColors.forest, size: 24),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Text(
                 type.label,
                 textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: AppColors.forest,
                   fontSize: 11,
@@ -1496,10 +1773,9 @@ class _CatalogTile extends StatelessWidget {
               ),
               const SizedBox(height: 3),
               Text(
-                '${type.defaultWidthCm.round()} × '
-                '${type.defaultLengthCm.round()} cm',
+                '${type.defaultWidthCm.round()} x ${type.defaultLengthCm.round()} cm',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.muted, fontSize: 8),
+                style: const TextStyle(color: AppColors.muted, fontSize: 10),
               ),
             ],
           ),
@@ -1508,7 +1784,6 @@ class _CatalogTile extends StatelessWidget {
     );
   }
 }
-
 class _FurniturePropertiesDialog extends StatefulWidget {
   const _FurniturePropertiesDialog({required this.item});
 
@@ -1699,9 +1974,9 @@ class _LayoutWarningPanel extends StatelessWidget {
     margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(
-      color: const Color(0xFFFFF1D6),
+      color: AppColors.warningBg,
       borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: const Color(0xFFE8C47C)),
+      border: Border.all(color: AppColors.warningBorder),
     ),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1709,22 +1984,39 @@ class _LayoutWarningPanel extends StatelessWidget {
         const Icon(
           Icons.warning_amber_rounded,
           size: 18,
-          color: Color(0xFF8A5A00),
+          color: AppColors.warningIcon,
         ),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             warnings.take(2).join(' '),
-            style: const TextStyle(fontSize: 11, color: Color(0xFF684500)),
+            style: const TextStyle(fontSize: 12, color: AppColors.warningText),
           ),
         ),
         if (warnings.length > 2)
           Text(
             '+${warnings.length - 2}',
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
           ),
       ],
     ),
+  );
+}
+
+/// Baris menu dengan ikon dan label teks.
+class _MenuRow extends StatelessWidget {
+  const _MenuRow({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, size: 18, color: AppColors.forest),
+      const SizedBox(width: 10),
+      Text(label),
+    ],
   );
 }
 
@@ -1789,7 +2081,7 @@ class _SelectedFurnitureToolbar extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             infoText,
-            style: const TextStyle(color: AppColors.muted, fontSize: 10),
+            style: const TextStyle(color: AppColors.muted, fontSize: 11),
           ),
           const SizedBox(height: 4),
           Wrap(
@@ -1867,9 +2159,9 @@ class _ToolButton extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 18),
+          Icon(icon, size: 19),
           const SizedBox(height: 2),
-          Text(label, style: const TextStyle(fontSize: 9)),
+          Text(label, maxLines: 1, style: const TextStyle(fontSize: 10)),
         ],
       ),
     );
