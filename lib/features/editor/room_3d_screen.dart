@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -555,10 +556,10 @@ class Room3DView extends StatefulWidget {
   final bool compact;
 
   @override
-  State<Room3DView> createState() => _Room3DViewState();
+  State<Room3DView> createState() => Room3DViewState();
 }
 
-class _Room3DViewState extends State<Room3DView> {
+class Room3DViewState extends State<Room3DView> {
   static const double _defaultYaw = 0.6;
   static const double _defaultPitch = 0.62;
 
@@ -572,6 +573,8 @@ class _Room3DViewState extends State<Room3DView> {
 
   late final List<RoomPoint> _roomPoints;
   late _Scene _scene;
+
+  Size _canvasSize = Size.zero;
 
   String? _dragId;
 
@@ -657,6 +660,52 @@ class _Room3DViewState extends State<Room3DView> {
 
   _Camera _camera(Size size) {
     return _Camera(_target, _yaw, _pitch, _distance, size);
+  }
+
+  /// Ekspor PNG mengikuti perspektif kanvas yang sedang ditampilkan
+  /// (yaw, pitch, zoom, dinding, dan rasio ukuran kanvas).
+  Future<Uint8List> exportPng({double maxSidePx = 2400}) async {
+    final base = _canvasSize.width > 0 && _canvasSize.height > 0
+        ? _canvasSize
+        : const Size(1600, 1100);
+    final scale =
+        (maxSidePx / math.max(base.width, base.height)).clamp(1.0, 4.0);
+    final output = Size(base.width * scale, base.height * scale);
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder, Offset.zero & output);
+
+    _ScenePainter(
+      scene: _scene,
+      yaw: _yaw,
+      pitch: _pitch,
+      distance: _distance,
+      target: _target,
+      showWalls: _showWalls,
+      showAllLabels: true,
+      labelItems: widget.items,
+      uiScale: scale,
+    ).paint(canvas, output);
+
+    final picture = recorder.endRecording();
+    ui.Image? image;
+    try {
+      image = await picture.toImage(
+        output.width.round(),
+        output.height.round(),
+      );
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData == null) {
+        throw Exception('PNG encode failed');
+      }
+      return byteData.buffer.asUint8List(
+        byteData.offsetInBytes,
+        byteData.lengthInBytes,
+      );
+    } finally {
+      image?.dispose();
+      picture.dispose();
+    }
   }
 
   /// Mengembalikan id furnitur paling depan yang terlihat di titik [point].
@@ -810,6 +859,7 @@ class _Room3DViewState extends State<Room3DView> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final size = constraints.biggest;
+                _canvasSize = size;
 
                 return Listener(
                   onPointerSignal: (event) {
@@ -947,6 +997,9 @@ class _ScenePainter extends CustomPainter {
     required this.showWalls,
     this.selectedId,
     this.selectedItem,
+    this.showAllLabels = false,
+    this.labelItems = const [],
+    this.uiScale = 1,
   });
 
   final _Scene scene;
@@ -957,6 +1010,9 @@ class _ScenePainter extends CustomPainter {
   final bool showWalls;
   final String? selectedId;
   final FurnitureItem? selectedItem;
+  final bool showAllLabels;
+  final List<FurnitureItem> labelItems;
+  final double uiScale;
 
   static final _V3 _light = const _V3(-0.45, 0.8, 0.4).unit;
 
@@ -1031,8 +1087,11 @@ class _ScenePainter extends CustomPainter {
     }
 
     final selected = selectedItem;
-
-    if (selected != null) _paintSelectedLabel(canvas, cam, selected);
+    if (showAllLabels) {
+      _paintAllDimensions(canvas, cam);
+    } else if (selected != null) {
+      _paintSelectedLabel(canvas, cam, selected);
+    }
   }
 
   /// Model impor: semua segitiga diurutkan jauh ke dekat, digambar dua sisi
@@ -1154,6 +1213,172 @@ class _ScenePainter extends CustomPainter {
 
   /// Label ukuran furnitur terpilih, digambar di atas objeknya.
   void _paintSelectedLabel(Canvas canvas, _Camera cam, FurnitureItem item) {
+    _drawSizeLabel(canvas, cam, item, highlight: true);
+  }
+
+  /// Garis ukuran (lebar, panjang, tinggi) untuk ekspor, tanpa kotak teks.
+  void _paintAllDimensions(Canvas canvas, _Camera cam) {
+    for (final item in labelItems) {
+      _drawItemDimensions(canvas, cam, item);
+    }
+  }
+
+  void _drawItemDimensions(Canvas canvas, _Camera cam, FurnitureItem item) {
+    final x = item.xCm;
+    final z = item.yCm;
+    final w = item.effectiveWidthCm;
+    final l = item.effectiveLengthCm;
+    final h = item.effectiveHeightCm;
+
+    final world = [
+      _V3(x, 0, z),
+      _V3(x + w, 0, z),
+      _V3(x + w, 0, z + l),
+      _V3(x, 0, z + l),
+    ];
+    final base = <Offset>[];
+    final top = <Offset>[];
+    for (final p in world) {
+      final b = cam.project(p);
+      final t = cam.project(_V3(p.x, h, p.z));
+      if (b == null || t == null) return;
+      base.add(b);
+      top.add(t);
+    }
+
+    final center = (base[0] + base[1] + base[2] + base[3]) / 4;
+    final s = uiScale;
+    final gap = 14 * s;
+
+    Offset outward(Offset a, Offset b) {
+      final v = (a + b) / 2 - center;
+      return v.distance < 1e-6 ? const Offset(0, -1) : v / v.distance;
+    }
+
+    // Tepi paling depan untuk lebar (0-1 / 2-3) dan panjang (1-2 / 3-0).
+    final wi = (cam.pos - (world[0] + world[1]) * 0.5).length <=
+            (cam.pos - (world[2] + world[3]) * 0.5).length
+        ? 0
+        : 2;
+    final li = (cam.pos - (world[1] + world[2]) * 0.5).length <=
+            (cam.pos - (world[3] + world[0]) * 0.5).length
+        ? 1
+        : 3;
+
+    _drawDimensionLine(
+      canvas,
+      base[wi],
+      base[(wi + 1) % 4],
+      outward(base[wi], base[(wi + 1) % 4]),
+      '${w.round()} cm',
+      gap,
+      s,
+    );
+    _drawDimensionLine(
+      canvas,
+      base[li],
+      base[(li + 1) % 4],
+      outward(base[li], base[(li + 1) % 4]),
+      '${l.round()} cm',
+      gap,
+      s,
+    );
+
+    var vi = 0;
+    for (var i = 1; i < 4; i++) {
+      if ((cam.pos - world[i]).length < (cam.pos - world[vi]).length) vi = i;
+    }
+    final hv = base[vi] - center;
+    final verticalOut = hv.distance < 1e-6
+        ? const Offset(1, 0)
+        : hv / hv.distance;
+    _drawDimensionLine(
+      canvas,
+      base[vi],
+      top[vi],
+      verticalOut,
+      '${h.round()} cm',
+      gap,
+      s,
+    );
+  }
+
+  void _drawDimensionLine(
+    Canvas canvas,
+    Offset a,
+    Offset b,
+    Offset outward,
+    String label,
+    double gap,
+    double s,
+  ) {
+    final delta = b - a;
+    if (delta.distance < 8 * s) return;
+
+    final along = delta / delta.distance;
+    final a2 = a + outward * gap;
+    final b2 = b + outward * gap;
+
+    final extPaint = Paint()
+      ..color = _selectedColor.withValues(alpha: 0.55)
+      ..strokeWidth = 0.8 * s;
+    final linePaint = Paint()
+      ..color = _selectedColor
+      ..strokeWidth = 1.2 * s;
+
+    canvas.drawLine(a + outward * (2 * s), a2 + outward * (3 * s), extPaint);
+    canvas.drawLine(b + outward * (2 * s), b2 + outward * (3 * s), extPaint);
+    canvas.drawLine(a2, b2, linePaint);
+
+    final tick = Offset(-along.dy, along.dx) * (3 * s);
+    canvas.drawLine(a2 - tick, a2 + tick, linePaint);
+    canvas.drawLine(b2 - tick, b2 + tick, linePaint);
+
+    final angle = math.atan2(along.dy, along.dx);
+    final rot = angle > math.pi / 2
+        ? angle - math.pi
+        : angle < -math.pi / 2
+        ? angle + math.pi
+        : angle;
+
+    final style = TextStyle(
+      fontSize: 9 * s,
+      fontWeight: FontWeight.w700,
+      color: _selectedColor,
+    );
+    final text = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final halo = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: style.copyWith(
+          foreground: Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.6 * s
+            ..strokeJoin = StrokeJoin.round
+            ..color = AppColors.white,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    final textCenter = (a2 + b2) / 2 + outward * (11 * s);
+    canvas.save();
+    canvas.translate(textCenter.dx, textCenter.dy);
+    canvas.rotate(rot);
+    halo.paint(canvas, Offset(-halo.width / 2, -halo.height / 2));
+    text.paint(canvas, Offset(-text.width / 2, -text.height / 2));
+    canvas.restore();
+  }
+
+  void _drawSizeLabel(
+    Canvas canvas,
+    _Camera cam,
+    FurnitureItem item, {
+    required bool highlight,
+  }) {
     final anchor = cam.project(
       _V3(
         item.xCm + item.effectiveWidthCm / 2,
@@ -1161,46 +1386,44 @@ class _ScenePainter extends CustomPainter {
         item.yCm + item.effectiveLengthCm / 2,
       ),
     );
-
     if (anchor == null) return;
 
+    final s = uiScale;
+    final text =
+        '${item.displayName}\n${item.effectiveWidthCm.round()} x ${item.effectiveLengthCm.round()} x ${item.effectiveHeightCm.round()} cm';
     final painter = TextPainter(
       text: TextSpan(
-        text:
-            '${item.effectiveWidthCm.round()} × '
-            '${item.effectiveLengthCm.round()} × '
-            '${item.effectiveHeightCm.round()} cm',
-        style: const TextStyle(
-          fontSize: 12,
+        text: text,
+        style: TextStyle(
+          fontSize: (highlight ? 12 : 10) * s,
           fontWeight: FontWeight.w700,
           color: AppColors.forest,
+          height: 1.25,
         ),
       ),
+      textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
-    )..layout();
+    )..layout(maxWidth: 150 * s);
 
     final rect = RRect.fromRectAndRadius(
       Rect.fromCenter(
         center: anchor,
-        width: painter.width + 14,
-        height: painter.height + 8,
+        width: painter.width + 14 * s,
+        height: painter.height + 10 * s,
       ),
-      const Radius.circular(8),
+      Radius.circular(8 * s),
     );
-
     canvas.drawRRect(
       rect,
-      Paint()..color = AppColors.white.withValues(alpha: 0.92),
+      Paint()..color = AppColors.white.withValues(alpha: highlight ? 0.94 : 0.88),
     );
-
     canvas.drawRRect(
       rect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = _selectedColor,
+        ..strokeWidth = (highlight ? 1.2 : 0.8) * s
+        ..color = highlight ? _selectedColor : AppColors.line,
     );
-
     painter.paint(
       canvas,
       Offset(anchor.dx - painter.width / 2, anchor.dy - painter.height / 2),
@@ -1258,4 +1481,58 @@ class _ScenePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ScenePainter oldDelegate) => true;
+}
+
+/// Render tampilan 3D ke PNG dengan label ukuran di tiap furnitur.
+Future<Uint8List> renderRoom3dPng({
+  required RoomProjectDraft project,
+  required List<FurnitureItem> items,
+  double yaw = 0.6,
+  double pitch = 0.62,
+  double wallHeight = 250,
+  bool showWalls = true,
+  Size outputSize = const Size(2400, 1600),
+}) async {
+  final roomPoints = project.effectiveRoomPoints;
+  final scene = _Scene.build(project, roomPoints, items, wallHeight);
+
+  final w = project.widthCm;
+  final l = project.lengthCm;
+  final diag = math.sqrt(w * w + l * l);
+  final distance = math.max(300.0, diag * 1.5);
+  final target = _V3(w / 2, wallHeight / 4, l / 2);
+
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder, Offset.zero & outputSize);
+
+  _ScenePainter(
+    scene: scene,
+    yaw: yaw,
+    pitch: pitch,
+    distance: distance,
+    target: target,
+    showWalls: showWalls,
+    showAllLabels: true,
+    labelItems: items,
+  ).paint(canvas, outputSize);
+
+  final picture = recorder.endRecording();
+  ui.Image? image;
+  try {
+    image = await picture.toImage(
+      outputSize.width.toInt(),
+      outputSize.height.toInt(),
+    );
+    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    if (byteData == null) {
+      throw Exception('PNG encode failed');
+    }
+    return byteData.buffer.asUint8List(
+      byteData.offsetInBytes,
+      byteData.lengthInBytes,
+    );
+  } finally {
+    image?.dispose();
+    picture.dispose();
+  }
 }

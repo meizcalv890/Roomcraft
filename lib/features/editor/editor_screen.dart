@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,6 +45,7 @@ class EditorScreen extends StatefulWidget {
 
 class _EditorScreenState extends State<EditorScreen>
     with WidgetsBindingObserver {
+  final _room3dKey = GlobalKey<Room3DViewState>();
   final List<FurnitureItem> _items = [];
   String? _selectedId;
   Timer? _saveDebounce;
@@ -845,7 +847,7 @@ class _EditorScreenState extends State<EditorScreen>
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _exportAndShareDesign() async {
+  Future<void> _exportAndShareDesign({required bool is3d}) async {
     if (_isExporting) return;
 
     final s = context.l10n;
@@ -853,26 +855,36 @@ class _EditorScreenState extends State<EditorScreen>
     setState(() => _isExporting = true);
 
     try {
-      final pngBytes = await renderRoomPng(
-        widthCm: widget.project.widthCm,
-        lengthCm: widget.project.lengthCm,
-        roomPoints: _roomPoints,
-        items: [
-          ..._items,
-          for (final wall in buildWallFootprints(
-            path: widget.project.currentPath,
-            surfaces: _currentSurfaces,
-          ))
-            wall.item,
-        ],
-      );
-
       final safeName = widget.project.name
           .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
           .trim();
+      final base = safeName.isEmpty ? 'design' : safeName;
 
-      final fileName =
-          'roomcraft_${safeName.isEmpty ? "design" : safeName}.png';
+      final Uint8List pngBytes;
+      final String fileName;
+      if (is3d) {
+        pngBytes = await _room3dKey.currentState?.exportPng() ??
+            await renderRoom3dPng(
+              project: widget.project.copyWith(surfaces: _currentSurfaces),
+              items: List<FurnitureItem>.of(_items),
+            );
+        fileName = 'roomcraft_${base}_3d.png';
+      } else {
+        pngBytes = await renderRoomPng(
+          widthCm: widget.project.widthCm,
+          lengthCm: widget.project.lengthCm,
+          roomPoints: _roomPoints,
+          items: [
+            ..._items,
+            for (final wall in buildWallFootprints(
+              path: widget.project.currentPath,
+              surfaces: _currentSurfaces,
+            ))
+              wall.item,
+          ],
+        );
+        fileName = 'roomcraft_$base.png';
+      }
 
       final message = [
         s.shareRoom(widget.project.name),
@@ -979,16 +991,30 @@ class _EditorScreenState extends State<EditorScreen>
               ),
             ),
           ),
-          IconButton(
+          PopupMenuButton<String>(
             tooltip: s.exportTooltip,
-            onPressed: _isExporting ? null : _exportAndShareDesign,
-            icon: _isExporting
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.ios_share),
+            enabled: !_isExporting,
+            onSelected: (value) => _exportAndShareDesign(is3d: value == '3d'),
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: '2d',
+                child: _MenuRow(icon: Icons.grid_on_outlined, label: s.export2d),
+              ),
+              PopupMenuItem(
+                value: '3d',
+                child: _MenuRow(icon: Icons.view_in_ar_outlined, label: s.export3d),
+              ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: _isExporting
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.ios_share),
+            ),
           ),
           const SizedBox(width: 4),
         ],
@@ -1084,6 +1110,7 @@ class _EditorScreenState extends State<EditorScreen>
                   Positioned.fill(
                     child: _is3D
                         ? Room3DView(
+                            key: _room3dKey,
                             project: widget.project.copyWith(
                               surfaces: _currentSurfaces,
                             ),
@@ -1199,14 +1226,14 @@ class _RoomMetrics extends StatelessWidget {
           Expanded(
             child: _Metric(
               label: s.metricDimensions,
-              value: '${widthCm.round()} × ${lengthCm.round()} cm',
+              value: '${widthCm.round()} Ã— ${lengthCm.round()} cm',
             ),
           ),
           const SizedBox(width: 8),
           Expanded(
             child: _Metric(
               label: s.metricArea,
-              value: '${areaM2.toStringAsFixed(2)} m²',
+              value: '${areaM2.toStringAsFixed(2)} mÂ²',
             ),
           ),
           const SizedBox(width: 8),
@@ -1907,8 +1934,8 @@ class _FurniturePropertiesDialogState
             SegmentedButton<int>(
               showSelectedIcon: false,
               segments: const [
-                ButtonSegment(value: 0, label: Text('0°')),
-                ButtonSegment(value: 90, label: Text('90°')),
+                ButtonSegment(value: 0, label: Text('0Â°')),
+                ButtonSegment(value: 90, label: Text('90Â°')),
               ],
               selected: {_rotation},
               onSelectionChanged: (value) =>
@@ -2072,7 +2099,7 @@ class _SelectedFurnitureToolbar extends StatelessWidget {
                 ),
               ),
               Text(
-                '${item.effectiveWidthCm.round()} × '
+                '${item.effectiveWidthCm.round()} Ã— '
                 '${item.effectiveLengthCm.round()} cm',
                 style: const TextStyle(color: AppColors.muted, fontSize: 11),
               ),
@@ -2167,3 +2194,4 @@ class _ToolButton extends StatelessWidget {
     );
   }
 }
+

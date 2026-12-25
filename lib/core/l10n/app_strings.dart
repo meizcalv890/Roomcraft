@@ -301,6 +301,8 @@ class AppStrings {
   String get plan2d => _t('2D plan', 'Denah 2D');
   String get exportTooltip =>
       _t('Export and share design', 'Ekspor dan bagikan desain');
+  String get export2d => _t('Export 2D (plan)', 'Ekspor 2D (denah)');
+  String get export3d => _t('Export 3D (with sizes)', 'Ekspor 3D (dengan ukuran)');
 
   String get metricDimensions => _t('Dimensions', 'Dimensi');
   String get metricArea => _t('Area', 'Luas');
