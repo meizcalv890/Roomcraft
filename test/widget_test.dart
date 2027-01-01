@@ -33,9 +33,9 @@ Future<void> pumpUntilText(
 Future<void> openCreateProjectDialog(WidgetTester tester) async {
   await tester.pumpWidget(const RoomcraftApp());
 
-  await pumpUntilText(tester, 'Your canvas awaits');
+  await pumpUntilText(tester, 'No projects yet');
 
-  await tester.tap(find.text('Create new project'));
+  await tester.tap(find.text('Create new project').first);
 
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));
@@ -59,11 +59,6 @@ void main() {
     await Hive.box<String>('roomcraft_data').clear();
   });
 
-  tearDownAll(() async {
-    await Hive.close();
-    await testDirectory.delete(recursive: true);
-  });
-
   testWidgets('Roomcraft dashboard loads', (tester) async {
     await openCreateProjectDialog(tester);
 
@@ -76,9 +71,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('ROOMCRAFT'), findsOneWidget);
+    expect(find.text('Roomcraft'), findsOneWidget);
     expect(find.text('My projects'), findsOneWidget);
-    expect(find.text('Your canvas awaits'), findsOneWidget);
+    expect(find.text('No projects yet'), findsOneWidget);
   });
 
   testWidgets('Create project form opens', (tester) async {
@@ -114,11 +109,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     // Tunggu halaman editor dan data proyek yang diharapkan.
-    await pumpUntilText(tester, 'ROOM DESIGN WORKSPACE');
+    await pumpUntilText(tester, 'Tap a piece to edit it · drag to move');
     await pumpUntilText(tester, 'My Bedroom');
     await pumpUntilText(tester, '300 × 400 cm');
 
-    expect(find.text('ROOM DESIGN WORKSPACE'), findsOneWidget);
+    expect(find.text('Tap a piece to edit it · drag to move'), findsOneWidget);
     expect(find.text('My Bedroom'), findsOneWidget);
     expect(find.text('300 × 400 cm'), findsOneWidget);
   });

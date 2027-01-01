@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/l10n/language_controller.dart';
 import '../../core/l10n/view3d_strings.dart';
 import '../../core/theme/app_theme.dart';
@@ -12,12 +13,19 @@ import 'furniture_item.dart';
 import 'furniture_material.dart';
 import 'model3d.dart';
 import 'room_geometry.dart';
+import 'room_path.dart';
 import 'room_project_draft.dart';
-import 'room_surface.dart';
+import 'wall_plan.dart';
 
 // ----------------------------------------------------------------------
 // Matematika 3D minimal. Sumbu: X ke kanan, Y ke atas, Z = sumbu Y denah.
 // ----------------------------------------------------------------------
+
+/// Sudut pandang tetap untuk tampilan awal dan ekspor 3D.
+const double _defaultYaw = 0.6;
+const double _defaultPitch = 0.62;
+const double _defaultWallHeight = 250;
+const Color _dimensionColor = Color(0xFF2F6F9F);
 
 class _V3 {
   const _V3(this.x, this.y, this.z);
@@ -70,13 +78,15 @@ class _ItemModel {
     this.hostPoint,
     this.isMesh = false,
     this.faceCenters = const [],
+    this.source,
+    this.corners,
   });
 
   /// Sisi samping lebih dulu, bidang atas terakhir.
   final List<_Face> faces;
   final _V3 center;
 
-  /// Id furnitur lantai; null untuk objek yang menempel di dinding.
+  /// Id furnitur asal; null untuk objek yang tidak bisa dipilih.
   final String? id;
 
   /// Hanya untuk objek dinding: normal sisi dalam dinding penampungnya dan
@@ -90,6 +100,12 @@ class _ItemModel {
 
   /// Titik tengah tiap segitiga, dihitung sekali agar pengurutan cepat.
   final List<_V3> faceCenters;
+
+  /// Furnitur asal, dipakai untuk garis dimensi objek dinding.
+  final FurnitureItem? source;
+
+  /// Delapan sudut kotak untuk objek dinding (untuk garis dimensi).
+  final List<_V3>? corners;
 }
 
 double _signedArea(List<Offset> pts) {
@@ -252,6 +268,7 @@ _ItemModel _wallBox(
   double yt,
   double depth,
   Color color,
+  FurnitureItem item,
 ) {
   // Sedikit menjauh dari dinding agar tidak berebut bidang dengannya.
   final base = start + n * 0.3;
@@ -260,32 +277,21 @@ _ItemModel _wallBox(
 
   _V3 v(_V3 p, double d, double y) => _V3(p.x + n.x * d, y, p.z + n.z * d);
 
+  final p0 = v(a, 0, yb);
+  final p1 = v(b, 0, yb);
+  final p2 = v(b, depth, yb);
+  final p3 = v(a, depth, yb);
+  final p4 = v(a, 0, yt);
+  final p5 = v(b, 0, yt);
+  final p6 = v(b, depth, yt);
+  final p7 = v(a, depth, yt);
+
   final faces = <_Face>[
-    _Face(
-      [v(a, depth, yb), v(b, depth, yb), v(b, depth, yt), v(a, depth, yt)],
-      n,
-      color,
-    ),
-    _Face(
-      [v(a, 0, yb), v(a, depth, yb), v(a, depth, yt), v(a, 0, yt)],
-      dir * -1,
-      color,
-    ),
-    _Face(
-      [v(b, 0, yb), v(b, depth, yb), v(b, depth, yt), v(b, 0, yt)],
-      dir,
-      color,
-    ),
-    _Face(
-      [v(a, 0, yb), v(b, 0, yb), v(b, depth, yb), v(a, depth, yb)],
-      const _V3(0, -1, 0),
-      color,
-    ),
-    _Face(
-      [v(a, 0, yt), v(b, 0, yt), v(b, depth, yt), v(a, depth, yt)],
-      const _V3(0, 1, 0),
-      color,
-    ),
+    _Face([p3, p2, p6, p7], n, color),
+    _Face([p0, p3, p7, p4], dir * -1, color),
+    _Face([p1, p2, p6, p5], dir, color),
+    _Face([p0, p1, p2, p3], const _V3(0, -1, 0), color),
+    _Face([p4, p5, p6, p7], const _V3(0, 1, 0), color),
   ];
 
   final mid = (a + b) * 0.5;
@@ -293,81 +299,81 @@ _ItemModel _wallBox(
   return _ItemModel(
     faces,
     _V3(mid.x + n.x * depth / 2, (yb + yt) / 2, mid.z + n.z * depth / 2),
+    id: item.id,
     hostNormal: n,
     hostPoint: start,
+    source: item,
+    corners: [p0, p1, p2, p3, p4, p5, p6, p7],
   );
 }
 
-/// Objek pada dinding yang terhubung ke sisi lurus denah.
-List<_ItemModel> _wallItemModels(RoomProjectDraft project, List<Offset> plan) {
-  final path = project.currentPath;
-  final area = _signedArea(plan);
+/// Furnitur dinding yang tertaut ke sisi lurus denah.
+List<_ItemModel> _wallItemModels(RoomPath path, List<FurnitureItem> furniture) {
   final models = <_ItemModel>[];
+  final cache =
+      <int, ({Offset start, Offset dir, Offset normal, double len})>{};
 
-  for (final surface in project.surfaces) {
-    final i = surface.edgeIndex;
+  for (final item in furniture) {
+    final i = item.wallEdgeIndex;
 
-    if (surface.kind != SurfaceKind.wall || i < 0 || i >= path.length) {
-      continue;
-    }
-
+    if (i == null || i < 0 || i >= path.length) continue;
     if (path.arcOf(i) != null) continue;
 
-    final a = path.p(i);
-    final b = path.p(i + 1);
-    final len = (b - a).distance;
+    final edge = cache.putIfAbsent(i, () {
+      final a = path.p(i);
+      final b = path.p(i + 1);
+      final dir = wallRightDirection(path, i);
+      final normal = Offset(-dir.dy, dir.dx);
 
-    if (len < 1) continue;
-
-    final u = (b - a) / len;
-
-    // Normal ke dalam ruangan pada denah.
-    var nPlan = Offset(-u.dy, u.dx);
-
-    if (area < 0) nPlan = -nPlan;
-
-    // Arah "kanan" bagi orang yang berdiri di dalam menghadap dinding.
-    final right = Offset(nPlan.dy, -nPlan.dx);
-    final forward = right.dx * u.dx + right.dy * u.dy > 0;
-
-    final startPlan = forward ? a : b;
-    final dirPlan = forward ? u : -u;
-
-    final start = _V3(startPlan.dx, 0, startPlan.dy);
-    final dir = _V3(dirPlan.dx, 0, dirPlan.dy);
-    final n = _V3(nPlan.dx, 0, nPlan.dy);
-
-    for (final item in surface.items) {
-      final x0 = item.xCm;
-
-      if (x0 >= len) continue;
-
-      final x1 = math.min(item.rightCm, len);
-
-      if (x1 - x0 < 0.5) continue;
-
-      final yb = math.max(
-        0.0,
-        surface.heightCm - (item.yCm + item.effectiveLengthCm),
+      return (
+        start: offsetDot(dir, b - a) >= 0 ? a : b,
+        dir: dir,
+        normal: normal,
+        len: (b - a).distance,
       );
-      final yt = yb + item.effectiveLengthCm;
+    });
 
-      double depth;
-      Color color;
+    if (edge.len < 1) continue;
 
-      if (item.openingKind == 'window') {
-        depth = 2;
-        color = const Color(0xFFBFD9E6);
-      } else if (item.openingKind == 'door') {
-        depth = 2;
-        color = item.paintColor;
-      } else {
-        depth = item.heightCm > 0 ? item.heightCm.clamp(1.0, 100.0) : 5.0;
-        color = item.paintColor;
-      }
+    final x0 = item.xCm;
 
-      models.add(_wallBox(start, dir, n, x0, x1, yb, yt, depth, color));
+    if (x0 >= edge.len) continue;
+
+    final x1 = math.min(item.rightCm, edge.len);
+
+    if (x1 - x0 < 0.5) continue;
+
+    final yb = math.max(0.0, item.elevationCm);
+    final yt = yb + item.effectiveLengthCm;
+
+    final double depth;
+    final Color color;
+
+    if (item.openingKind == 'window') {
+      depth = 2;
+      color = const Color(0xFFBFD9E6);
+    } else if (item.openingKind == 'door') {
+      depth = 2;
+      color = item.paintColor;
+    } else {
+      depth = item.heightCm > 0 ? item.heightCm.clamp(1.0, 100.0) : 5.0;
+      color = item.paintColor;
     }
+
+    models.add(
+      _wallBox(
+        _V3(edge.start.dx, 0, edge.start.dy),
+        _V3(edge.dir.dx, 0, edge.dir.dy),
+        _V3(edge.normal.dx, 0, edge.normal.dy),
+        x0,
+        x1,
+        yb,
+        yt,
+        depth,
+        color,
+        item,
+      ),
+    );
   }
 
   return models;
@@ -426,6 +432,8 @@ class _Scene {
     final items = <_ItemModel>[];
 
     for (final item in furniture) {
+      if (item.isWallFurniture) continue;
+
       final model = item.model;
 
       if (model != null && model.triangleCount > 0) {
@@ -452,7 +460,7 @@ class _Scene {
       floor: plan,
       walls: walls,
       items: items,
-      wallItems: _wallItemModels(project, plan),
+      wallItems: _wallItemModels(project.currentPath, furniture),
       minX: minX,
       maxX: maxX,
       minY: minY,
@@ -526,6 +534,23 @@ class _Camera {
 // Widget 3D
 // ----------------------------------------------------------------------
 
+/// Snapshot sudut pandang 3D agar ekspor bisa mengikuti tampilan saat ini.
+class Room3DCamera {
+  const Room3DCamera({
+    this.yaw = _defaultYaw,
+    this.pitch = _defaultPitch,
+    this.distance,
+    this.wallHeight = _defaultWallHeight,
+    this.showWalls = true,
+  });
+
+  final double yaw;
+  final double pitch;
+  final double? distance;
+  final double wallHeight;
+  final bool showWalls;
+}
+
 /// Tampilan 3D ruangan dan furniturnya. Putar dengan menarik area kosong,
 /// zoom dengan mencubit atau scroll, ketuk dua kali untuk mengembalikan sudut
 /// pandang. Jika [onMove] diberikan, furnitur bisa diketuk untuk dipilih dan
@@ -560,21 +585,16 @@ class Room3DView extends StatefulWidget {
 }
 
 class Room3DViewState extends State<Room3DView> {
-  static const double _defaultYaw = 0.6;
-  static const double _defaultPitch = 0.62;
-
   double _yaw = _defaultYaw;
   double _pitch = _defaultPitch;
   late double _distance;
   double _startDistance = 1;
 
   bool _showWalls = true;
-  double _wallHeight = 250;
+  double _wallHeight = _defaultWallHeight;
 
   late final List<RoomPoint> _roomPoints;
   late _Scene _scene;
-
-  Size _canvasSize = Size.zero;
 
   String? _dragId;
 
@@ -595,14 +615,6 @@ class Room3DViewState extends State<Room3DView> {
     widget.project.lengthCm / 2,
   );
 
-  FurnitureItem? get _selectedItem {
-    for (final item in widget.items) {
-      if (item.id == widget.selectedId) return item;
-    }
-
-    return null;
-  }
-
   @override
   void initState() {
     super.initState();
@@ -616,12 +628,7 @@ class Room3DViewState extends State<Room3DView> {
   void didUpdateWidget(covariant Room3DView oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    final surfacesChanged = !identical(
-      oldWidget.project.surfaces,
-      widget.project.surfaces,
-    );
-
-    if (surfacesChanged || !listEquals(oldWidget.items, widget.items)) {
+    if (!listEquals(oldWidget.items, widget.items)) {
       _rebuildScene();
     }
   }
@@ -634,6 +641,14 @@ class Room3DViewState extends State<Room3DView> {
       _wallHeight,
     );
   }
+
+  Room3DCamera get camera => Room3DCamera(
+    yaw: _yaw,
+    pitch: _pitch,
+    distance: _distance,
+    wallHeight: _wallHeight,
+    showWalls: _showWalls,
+  );
 
   void _reset() {
     setState(() {
@@ -662,57 +677,19 @@ class Room3DViewState extends State<Room3DView> {
     return _Camera(_target, _yaw, _pitch, _distance, size);
   }
 
-  /// Ekspor PNG mengikuti perspektif kanvas yang sedang ditampilkan
-  /// (yaw, pitch, zoom, dinding, dan rasio ukuran kanvas).
-  Future<Uint8List> exportPng({double maxSidePx = 2400}) async {
-    final base = _canvasSize.width > 0 && _canvasSize.height > 0
-        ? _canvasSize
-        : const Size(1600, 1100);
-    final scale =
-        (maxSidePx / math.max(base.width, base.height)).clamp(1.0, 4.0);
-    final output = Size(base.width * scale, base.height * scale);
-
-    final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder, Offset.zero & output);
-
-    _ScenePainter(
-      scene: _scene,
-      yaw: _yaw,
-      pitch: _pitch,
-      distance: _distance,
-      target: _target,
-      showWalls: _showWalls,
-      showAllLabels: true,
-      labelItems: widget.items,
-      uiScale: scale,
-    ).paint(canvas, output);
-
-    final picture = recorder.endRecording();
-    ui.Image? image;
-    try {
-      image = await picture.toImage(
-        output.width.round(),
-        output.height.round(),
-      );
-      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (byteData == null) {
-        throw Exception('PNG encode failed');
-      }
-      return byteData.buffer.asUint8List(
-        byteData.offsetInBytes,
-        byteData.lengthInBytes,
-      );
-    } finally {
-      image?.dispose();
-      picture.dispose();
-    }
-  }
-
   /// Mengembalikan id furnitur paling depan yang terlihat di titik [point].
   String? _hitTest(Offset point, Size size) {
     final cam = _camera(size);
 
-    final order = List<_ItemModel>.of(_scene.items)
+    final order = <_ItemModel>[
+      ..._scene.items,
+      for (final wall in _scene.wallItems)
+        if (!_showWalls ||
+            wall.hostNormal == null ||
+            wall.hostPoint == null ||
+            wall.hostNormal!.dot(cam.pos - wall.hostPoint!) > 0)
+          wall,
+    ]
       ..sort(
         (a, b) =>
             (cam.pos - a.center).length.compareTo((cam.pos - b.center).length),
@@ -807,7 +784,6 @@ class Room3DViewState extends State<Room3DView> {
   @override
   Widget build(BuildContext context) {
     final s = context.l10n;
-    final selected = _selectedItem;
 
     return Column(
       children: [
@@ -859,7 +835,6 @@ class Room3DViewState extends State<Room3DView> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final size = constraints.biggest;
-                _canvasSize = size;
 
                 return Listener(
                   onPointerSignal: (event) {
@@ -881,13 +856,13 @@ class Room3DViewState extends State<Room3DView> {
                       child: CustomPaint(
                         painter: _ScenePainter(
                           scene: _scene,
+                          furniture: widget.items,
                           yaw: _yaw,
                           pitch: _pitch,
                           distance: _distance,
                           target: _target,
                           showWalls: _showWalls,
                           selectedId: widget.selectedId,
-                          selectedItem: selected,
                         ),
                       ),
                     ),
@@ -970,7 +945,7 @@ class Room3DScreen extends StatelessWidget {
             ),
             Text(
               s.view3dTitle,
-              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+              style: const TextStyle(fontSize: 10, color: AppColors.muted),
             ),
           ],
         ),
@@ -990,35 +965,28 @@ class Room3DScreen extends StatelessWidget {
 class _ScenePainter extends CustomPainter {
   _ScenePainter({
     required this.scene,
+    required this.furniture,
     required this.yaw,
     required this.pitch,
     required this.distance,
     required this.target,
     required this.showWalls,
     this.selectedId,
-    this.selectedItem,
-    this.showAllLabels = false,
-    this.labelItems = const [],
     this.uiScale = 1,
   });
 
   final _Scene scene;
+  final List<FurnitureItem> furniture;
   final double yaw;
   final double pitch;
   final double distance;
   final _V3 target;
   final bool showWalls;
   final String? selectedId;
-  final FurnitureItem? selectedItem;
-  final bool showAllLabels;
-  final List<FurnitureItem> labelItems;
   final double uiScale;
 
   static final _V3 _light = const _V3(-0.45, 0.8, 0.4).unit;
-
-  // Aksen seleksi hangat (terakota) agar tetap terlihat di furnitur terang
-  // maupun gelap, tanpa memakai biru yang keluar dari palet aplikasi.
-  static const Color _selectedColor = Color(0xFFC2410C);
+  static const Color _selectedColor = Color(0xFF4C8DFF);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1042,7 +1010,7 @@ class _ScenePainter extends CustomPainter {
     }
 
     final items =
-        <_ItemModel>[...scene.items, if (showWalls) ...scene.wallItems]..sort(
+        <_ItemModel>[...scene.items, ...scene.wallItems]..sort(
           (a, b) => (cam.pos - b.center).length.compareTo(
             (cam.pos - a.center).length,
           ),
@@ -1052,8 +1020,9 @@ class _ScenePainter extends CustomPainter {
       final host = item.hostNormal;
       final hostPoint = item.hostPoint;
 
-      // Objek dinding ikut hilang bila dindingnya membelakangi kamera.
-      if (host != null &&
+      // Objek dinding ikut hilang bila dindingnya tampil dan membelakangi kamera.
+      if (showWalls &&
+          host != null &&
           hostPoint != null &&
           host.dot(cam.pos - hostPoint) <= 0) {
         continue;
@@ -1086,12 +1055,7 @@ class _ScenePainter extends CustomPainter {
       );
     }
 
-    final selected = selectedItem;
-    if (showAllLabels) {
-      _paintAllDimensions(canvas, cam);
-    } else if (selected != null) {
-      _paintSelectedLabel(canvas, cam, selected);
-    }
+    _paintDimensions(canvas, cam);
   }
 
   /// Model impor: semua segitiga diurutkan jauh ke dekat, digambar dua sisi
@@ -1211,222 +1175,166 @@ class _ScenePainter extends CustomPainter {
     );
   }
 
-  /// Label ukuran furnitur terpilih, digambar di atas objeknya.
-  void _paintSelectedLabel(Canvas canvas, _Camera cam, FurnitureItem item) {
-    _drawSizeLabel(canvas, cam, item, highlight: true);
-  }
+  /// Garis dimensi lebar, panjang, dan tinggi untuk tiap furnitur.
+  void _paintDimensions(Canvas canvas, _Camera cam) {
+    const gap = 12.0;
 
-  /// Garis ukuran (lebar, panjang, tinggi) untuk ekspor, tanpa kotak teks.
-  void _paintAllDimensions(Canvas canvas, _Camera cam) {
-    for (final item in labelItems) {
-      _drawItemDimensions(canvas, cam, item);
+    for (final item in furniture) {
+      if (item.isWallFurniture) continue;
+
+      final x0 = item.xCm;
+      final x1 = x0 + item.effectiveWidthCm;
+      final z0 = item.yCm;
+      final z1 = z0 + item.effectiveLengthCm;
+      final y0 = item.elevationCm;
+      final y1 = y0 + item.effectiveHeightCm;
+      final center = cam.project(
+        _V3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
+      );
+
+      _drawDimension(
+        canvas,
+        cam,
+        _V3(x0, 0, z1 + gap),
+        _V3(x1, 0, z1 + gap),
+        const _V3(0, 0, 1),
+        '${item.effectiveWidthCm.round()} cm',
+        center,
+      );
+      _drawDimension(
+        canvas,
+        cam,
+        _V3(x0 - gap, 0, z0),
+        _V3(x0 - gap, 0, z1),
+        const _V3(1, 0, 0),
+        '${item.effectiveLengthCm.round()} cm',
+        center,
+      );
+      _drawDimension(
+        canvas,
+        cam,
+        _V3(x1 + gap, y0, z0),
+        _V3(x1 + gap, y1, z0),
+        const _V3(1, 0, 0),
+        '${item.effectiveHeightCm.round()} cm',
+        center,
+      );
+    }
+
+    for (final model in scene.wallItems) {
+      final c = model.corners;
+      final item = model.source;
+
+      if (c == null || item == null) continue;
+
+      final center = cam.project(model.center);
+      final down = _V3(0, -gap, 0);
+      final outward = (c[3] - c[0]).unit * gap;
+      final depthCm = item.openingKind != null
+          ? 2
+          : (item.heightCm > 0 ? item.heightCm.clamp(1.0, 100.0) : 5.0);
+
+      _drawDimension(
+        canvas,
+        cam,
+        c[0] + down,
+        c[1] + down,
+        outward.unit,
+        '${item.effectiveWidthCm.round()} cm',
+        center,
+      );
+      _drawDimension(
+        canvas,
+        cam,
+        c[2] + outward,
+        c[6] + outward,
+        (c[1] - c[0]).unit,
+        '${item.effectiveLengthCm.round()} cm',
+        center,
+      );
+      _drawDimension(
+        canvas,
+        cam,
+        c[0] + down,
+        c[3] + down,
+        const _V3(0, 1, 0),
+        '${depthCm.round()} cm',
+        center,
+      );
     }
   }
 
-  void _drawItemDimensions(Canvas canvas, _Camera cam, FurnitureItem item) {
-    final x = item.xCm;
-    final z = item.yCm;
-    final w = item.effectiveWidthCm;
-    final l = item.effectiveLengthCm;
-    final h = item.effectiveHeightCm;
-
-    final world = [
-      _V3(x, 0, z),
-      _V3(x + w, 0, z),
-      _V3(x + w, 0, z + l),
-      _V3(x, 0, z + l),
-    ];
-    final base = <Offset>[];
-    final top = <Offset>[];
-    for (final p in world) {
-      final b = cam.project(p);
-      final t = cam.project(_V3(p.x, h, p.z));
-      if (b == null || t == null) return;
-      base.add(b);
-      top.add(t);
-    }
-
-    final center = (base[0] + base[1] + base[2] + base[3]) / 4;
-    final s = uiScale;
-    final gap = 14 * s;
-
-    Offset outward(Offset a, Offset b) {
-      final v = (a + b) / 2 - center;
-      return v.distance < 1e-6 ? const Offset(0, -1) : v / v.distance;
-    }
-
-    // Tepi paling depan untuk lebar (0-1 / 2-3) dan panjang (1-2 / 3-0).
-    final wi = (cam.pos - (world[0] + world[1]) * 0.5).length <=
-            (cam.pos - (world[2] + world[3]) * 0.5).length
-        ? 0
-        : 2;
-    final li = (cam.pos - (world[1] + world[2]) * 0.5).length <=
-            (cam.pos - (world[3] + world[0]) * 0.5).length
-        ? 1
-        : 3;
-
-    _drawDimensionLine(
-      canvas,
-      base[wi],
-      base[(wi + 1) % 4],
-      outward(base[wi], base[(wi + 1) % 4]),
-      '${w.round()} cm',
-      gap,
-      s,
-    );
-    _drawDimensionLine(
-      canvas,
-      base[li],
-      base[(li + 1) % 4],
-      outward(base[li], base[(li + 1) % 4]),
-      '${l.round()} cm',
-      gap,
-      s,
-    );
-
-    var vi = 0;
-    for (var i = 1; i < 4; i++) {
-      if ((cam.pos - world[i]).length < (cam.pos - world[vi]).length) vi = i;
-    }
-    final hv = base[vi] - center;
-    final verticalOut = hv.distance < 1e-6
-        ? const Offset(1, 0)
-        : hv / hv.distance;
-    _drawDimensionLine(
-      canvas,
-      base[vi],
-      top[vi],
-      verticalOut,
-      '${h.round()} cm',
-      gap,
-      s,
-    );
-  }
-
-  void _drawDimensionLine(
-    Canvas canvas,
-    Offset a,
-    Offset b,
-    Offset outward,
-    String label,
-    double gap,
-    double s,
-  ) {
-    final delta = b - a;
-    if (delta.distance < 8 * s) return;
-
-    final along = delta / delta.distance;
-    final a2 = a + outward * gap;
-    final b2 = b + outward * gap;
-
-    final extPaint = Paint()
-      ..color = _selectedColor.withValues(alpha: 0.55)
-      ..strokeWidth = 0.8 * s;
-    final linePaint = Paint()
-      ..color = _selectedColor
-      ..strokeWidth = 1.2 * s;
-
-    canvas.drawLine(a + outward * (2 * s), a2 + outward * (3 * s), extPaint);
-    canvas.drawLine(b + outward * (2 * s), b2 + outward * (3 * s), extPaint);
-    canvas.drawLine(a2, b2, linePaint);
-
-    final tick = Offset(-along.dy, along.dx) * (3 * s);
-    canvas.drawLine(a2 - tick, a2 + tick, linePaint);
-    canvas.drawLine(b2 - tick, b2 + tick, linePaint);
-
-    final angle = math.atan2(along.dy, along.dx);
-    final rot = angle > math.pi / 2
-        ? angle - math.pi
-        : angle < -math.pi / 2
-        ? angle + math.pi
-        : angle;
-
-    final style = TextStyle(
-      fontSize: 9 * s,
-      fontWeight: FontWeight.w700,
-      color: _selectedColor,
-    );
-    final text = TextPainter(
-      text: TextSpan(text: label, style: style),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final halo = TextPainter(
-      text: TextSpan(
-        text: label,
-        style: style.copyWith(
-          foreground: Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.6 * s
-            ..strokeJoin = StrokeJoin.round
-            ..color = AppColors.white,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-
-    final textCenter = (a2 + b2) / 2 + outward * (11 * s);
-    canvas.save();
-    canvas.translate(textCenter.dx, textCenter.dy);
-    canvas.rotate(rot);
-    halo.paint(canvas, Offset(-halo.width / 2, -halo.height / 2));
-    text.paint(canvas, Offset(-text.width / 2, -text.height / 2));
-    canvas.restore();
-  }
-
-  void _drawSizeLabel(
+  void _drawDimension(
     Canvas canvas,
     _Camera cam,
-    FurnitureItem item, {
-    required bool highlight,
-  }) {
-    final anchor = cam.project(
-      _V3(
-        item.xCm + item.effectiveWidthCm / 2,
-        item.effectiveHeightCm + 14,
-        item.yCm + item.effectiveLengthCm / 2,
-      ),
-    );
-    if (anchor == null) return;
+    _V3 start,
+    _V3 end,
+    _V3 tickDir,
+    String text,
+    Offset? center,
+  ) {
+    const tick = 6.0;
+    final a = cam.project(start);
+    final b = cam.project(end);
+    final t0a = cam.project(start - tickDir * tick);
+    final t0b = cam.project(start + tickDir * tick);
+    final t1a = cam.project(end - tickDir * tick);
+    final t1b = cam.project(end + tickDir * tick);
 
-    final s = uiScale;
-    final text =
-        '${item.displayName}\n${item.effectiveWidthCm.round()} x ${item.effectiveLengthCm.round()} x ${item.effectiveHeightCm.round()} cm';
+    if (a == null ||
+        b == null ||
+        t0a == null ||
+        t0b == null ||
+        t1a == null ||
+        t1b == null) {
+      return;
+    }
+
+    final paint = Paint()
+      ..color = _dimensionColor
+      ..strokeWidth = 1.2 * uiScale;
+    canvas.drawLine(a, b, paint);
+    canvas.drawLine(t0a, t0b, paint);
+    canvas.drawLine(t1a, t1b, paint);
+
+    final dir = b - a;
+    final len = dir.distance;
+    if (len < 1) return;
+
+    var normal = Offset(-dir.dy / len, dir.dx / len) * (12 * uiScale);
+    final mid = (a + b) * 0.5;
+    if (center != null &&
+        (mid + normal - center).distance < (mid - normal - center).distance) {
+      normal = -normal;
+    }
+
     final painter = TextPainter(
       text: TextSpan(
         text: text,
         style: TextStyle(
-          fontSize: (highlight ? 12 : 10) * s,
+          fontSize: 10 * uiScale,
           fontWeight: FontWeight.w700,
-          color: AppColors.forest,
-          height: 1.25,
+          color: _dimensionColor,
         ),
       ),
-      textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: 150 * s);
+    )..layout();
 
-    final rect = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: anchor,
-        width: painter.width + 14 * s,
-        height: painter.height + 10 * s,
+    final labelCenter = mid + normal;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: labelCenter,
+          width: painter.width + 6 * uiScale,
+          height: painter.height + 2 * uiScale,
+        ),
+        Radius.circular(4 * uiScale),
       ),
-      Radius.circular(8 * s),
-    );
-    canvas.drawRRect(
-      rect,
-      Paint()..color = AppColors.white.withValues(alpha: highlight ? 0.94 : 0.88),
-    );
-    canvas.drawRRect(
-      rect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = (highlight ? 1.2 : 0.8) * s
-        ..color = highlight ? _selectedColor : AppColors.line,
+      Paint()..color = AppColors.white.withValues(alpha: 0.9),
     );
     painter.paint(
       canvas,
-      Offset(anchor.dx - painter.width / 2, anchor.dy - painter.height / 2),
+      labelCenter - Offset(painter.width / 2, painter.height / 2),
     );
   }
 
@@ -1483,50 +1391,55 @@ class _ScenePainter extends CustomPainter {
   bool shouldRepaint(covariant _ScenePainter oldDelegate) => true;
 }
 
-/// Render tampilan 3D ke PNG dengan label ukuran di tiap furnitur.
-Future<Uint8List> renderRoom3dPng({
+/// Merender tampilan 3D ke PNG mengikuti sudut pandang kanvas saat ini.
+Future<Uint8List> renderRoom3DPng({
   required RoomProjectDraft project,
   required List<FurnitureItem> items,
-  double yaw = 0.6,
-  double pitch = 0.62,
-  double wallHeight = 250,
-  bool showWalls = true,
-  Size outputSize = const Size(2400, 1600),
+  Room3DCamera? camera,
 }) async {
-  final roomPoints = project.effectiveRoomPoints;
-  final scene = _Scene.build(project, roomPoints, items, wallHeight);
+  const uiScale = 2.0;
+  const width = 2400;
+  const height = 1800;
+  final size = Size(width.toDouble(), height.toDouble());
 
-  final w = project.widthCm;
-  final l = project.lengthCm;
-  final diag = math.sqrt(w * w + l * l);
-  final distance = math.max(300.0, diag * 1.5);
-  final target = _V3(w / 2, wallHeight / 4, l / 2);
+  final cam = camera ?? const Room3DCamera();
+  final wallHeight = cam.wallHeight;
+  final diag = math.sqrt(
+    project.widthCm * project.widthCm + project.lengthCm * project.lengthCm,
+  );
+
+  final scene = _Scene.build(
+    project,
+    project.effectiveRoomPoints,
+    items,
+    wallHeight,
+  );
 
   final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder, Offset.zero & outputSize);
+  final canvas = Canvas(recorder, Offset.zero & size);
 
   _ScenePainter(
     scene: scene,
-    yaw: yaw,
-    pitch: pitch,
-    distance: distance,
-    target: target,
-    showWalls: showWalls,
-    showAllLabels: true,
-    labelItems: items,
-  ).paint(canvas, outputSize);
+    furniture: items,
+    yaw: cam.yaw,
+    pitch: cam.pitch,
+    distance: cam.distance ?? math.max(300.0, diag * 1.5),
+    target: _V3(project.widthCm / 2, wallHeight / 4, project.lengthCm / 2),
+    showWalls: cam.showWalls,
+    uiScale: uiScale,
+  ).paint(canvas, size);
 
   final picture = recorder.endRecording();
   ui.Image? image;
+
   try {
-    image = await picture.toImage(
-      outputSize.width.toInt(),
-      outputSize.height.toInt(),
-    );
+    image = await picture.toImage(width, height);
     final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+
     if (byteData == null) {
-      throw Exception('PNG encode failed');
+      throw Exception(AppStrings.current.pngFailed);
     }
+
     return byteData.buffer.asUint8List(
       byteData.offsetInBytes,
       byteData.lengthInBytes,

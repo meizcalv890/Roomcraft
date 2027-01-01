@@ -4,6 +4,7 @@ import 'app_strings.dart';
 extension ProStrings on AppStrings {
   String _s(String en, String id) => language == AppLanguage.id ? id : en;
 
+  String get proToolsTooltip => _s('Pro tools', 'Alat profesional');
   String get cutListMenu => _s('Cut list & materials', 'Daftar potong & bahan');
   String get snapObjects => _s('Magnet', 'Magnet');
 

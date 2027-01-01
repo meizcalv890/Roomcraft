@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 
-import '../../features/editor/furniture_item.dart';
+import '../../features/editor/model_asset.dart';
 import '../../features/editor/room_project_draft.dart';
 
 class RoomcraftStorage {
@@ -11,9 +11,10 @@ class RoomcraftStorage {
 
   static const String _boxName = 'roomcraft_data';
   static const String _projectsKey = 'projects';
+  static const String _assetsKey = 'model_assets';
   static const String _corruptBackupPrefix = 'projects_corrupt_backup_';
 
-    static const String _languageKey = 'language';
+  static const String _languageKey = 'language';
 
   /// Kode bahasa tersimpan ('en' atau 'id'), atau null jika belum dipilih.
   static String? loadLanguageCode() => _box.get(_languageKey);
@@ -22,57 +23,13 @@ class RoomcraftStorage {
     await _box.put(_languageKey, code);
   }
 
-    static const String _unitKey = 'unit';
+  static const String _unitKey = 'unit';
 
   /// Nama satuan tersimpan ('cm', 'mm', 'm', 'inch'), atau null.
   static String? loadUnitCode() => _box.get(_unitKey);
 
   static Future<void> saveUnitCode(String code) async {
     await _box.put(_unitKey, code);
-  }
-
-  static const String _assetsKey = 'imported_assets';
-
-  static List<FurnitureItem> loadImportedAssets() {
-    final raw = _box.get(_assetsKey);
-    if (raw == null || raw.isEmpty) return [];
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return [];
-      return [
-        for (final item in decoded)
-          if (item is Map)
-            FurnitureItem.fromJson(Map<String, dynamic>.from(item)),
-      ];
-    } catch (_) {
-      return [];
-    }
-  }
-
-  static Future<void> saveImportedAsset(FurnitureItem item) {
-    return _enqueueWrite(() async {
-      final list = loadImportedAssets();
-      final i = list.indexWhere((e) => e.id == item.id);
-      if (i == -1) {
-        list.insert(0, item);
-      } else {
-        list[i] = item;
-      }
-      await _box.put(
-        _assetsKey,
-        jsonEncode([for (final e in list) e.toJson()]),
-      );
-    });
-  }
-
-  static Future<void> deleteImportedAsset(String id) {
-    return _enqueueWrite(() async {
-      final list = loadImportedAssets()..removeWhere((e) => e.id == id);
-      await _box.put(
-        _assetsKey,
-        jsonEncode([for (final e in list) e.toJson()]),
-      );
-    });
   }
 
   static Future<void> _writeQueue = Future<void>.value();
@@ -189,6 +146,18 @@ class RoomcraftStorage {
 
       await _writeProjectsNow(projects);
     });
+  }
+
+  /// Aset 3D tersimpan untuk dipakai ulang di semua proyek.
+  static List<ModelAsset> loadModelAssets() =>
+      ModelAsset.decodeList(_box.get(_assetsKey));
+
+  static Future<void> saveModelAssets(List<ModelAsset> assets) {
+    final snapshot = List<ModelAsset>.of(assets);
+
+    return _enqueueWrite(
+      () => _box.put(_assetsKey, ModelAsset.encodeList(snapshot)),
+    );
   }
 
   /// Menyimpan salinan data yang rusak ke kunci cadangan, lalu

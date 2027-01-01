@@ -1,26 +1,25 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/l10n/builder_strings.dart';
 import '../../core/l10n/language_controller.dart';
 import '../../core/l10n/language_menu_button.dart';
+import '../../core/l10n/model_strings.dart';
 import '../../core/l10n/plan_strings.dart';
 import '../../core/l10n/pro_strings.dart';
 import '../../core/l10n/pro_view_strings.dart';
 import '../../core/l10n/shape_strings.dart';
-import '../../core/l10n/surface_strings.dart';
 import '../../core/storage/roomcraft_storage.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/id_generator.dart';
 import 'furniture_builder.dart';
 import 'furniture_item.dart';
 import 'furniture_style.dart';
-import 'model3d.dart';
+import 'model_asset.dart';
+import 'model_assets_screen.dart';
 import 'pro_tools.dart';
 import 'pro_views.dart';
 import 'room_3d_screen.dart';
@@ -30,8 +29,6 @@ import 'room_geometry.dart';
 import 'room_path.dart';
 import 'room_project_draft.dart';
 import 'room_shape_editor.dart';
-import 'room_surface.dart';
-import 'surfaces_screen.dart';
 import 'wall_plan.dart';
 
 class EditorScreen extends StatefulWidget {
@@ -45,7 +42,6 @@ class EditorScreen extends StatefulWidget {
 
 class _EditorScreenState extends State<EditorScreen>
     with WidgetsBindingObserver {
-  final _room3dKey = GlobalKey<Room3DViewState>();
   final List<FurnitureItem> _items = [];
   String? _selectedId;
   Timer? _saveDebounce;
@@ -58,6 +54,7 @@ class _EditorScreenState extends State<EditorScreen>
 
   /// true = tampilan 3D yang bisa disunting (bawaan), false = denah 2D.
   bool _is3D = true;
+  final GlobalKey<Room3DViewState> _room3DKey = GlobalKey<Room3DViewState>();
 
   /// Jarak snap dalam cm. 0 berarti snap dimatikan.
   double _snapCm = 5;
@@ -78,16 +75,9 @@ class _EditorScreenState extends State<EditorScreen>
   double _dragStartX = 0;
   double _dragStartY = 0;
 
-  /// Daftar dinding terbaru dari simpan otomatis editor dinding. // FINISH
-  List<RoomSurface>? _surfacesOverride;
-
   late final List<RoomPoint> _roomPoints;
 
   double get _areaM2 => widget.project.areaM2;
-
-  /// Dinding terkini: hasil simpan otomatis bila ada, jika tidak bawaan. // FINISH
-  List<RoomSurface> get _currentSurfaces =>
-      _surfacesOverride ?? widget.project.surfaces;
 
   FurnitureItem? get _selectedItem {
     for (final item in _items) {
@@ -106,8 +96,9 @@ class _EditorScreenState extends State<EditorScreen>
 
     _items.addAll(
       widget.project.furniture.map(
-        (item) =>
-            item.fittedTo(widget.project.widthCm, widget.project.lengthCm),
+        (item) => item.isWallFurniture
+            ? item
+            : item.fittedTo(widget.project.widthCm, widget.project.lengthCm),
       ),
     );
 
@@ -141,7 +132,6 @@ class _EditorScreenState extends State<EditorScreen>
 
     final updatedProject = widget.project.copyWith(
       furniture: List<FurnitureItem>.unmodifiable(_items),
-      surfaces: _currentSurfaces, // FINISH
       updatedAt: DateTime.now(),
     );
 
@@ -261,7 +251,7 @@ class _EditorScreenState extends State<EditorScreen>
     final targets = <double>[0, limit - size];
 
     for (final other in _items) {
-      if (other.id == item.id) continue;
+      if (other.id == item.id || other.isWallFurniture) continue;
 
       final start = isX ? other.xCm : other.yCm;
       final end = isX ? other.rightCm : other.bottomCm;
@@ -284,10 +274,14 @@ class _EditorScreenState extends State<EditorScreen>
     return best;
   }
 
-  /// Aturan tumpang tindih: karpet dan tanaman boleh berada di bawah/atas
-  /// furnitur lain; selebihnya tidak menimpa furnitur lain.
+  /// Aturan fisik 3D: tidak boleh menimpa furnitur lain yang bersentuhan.
   bool _canPlace(FurnitureItem item) {
-    if (!isRectInsidePolygon(
+    final path = widget.project.currentPath;
+
+    if (item.isWallFurniture) {
+      final len = _wallEdgeLength(item.wallEdgeIndex!);
+      if (len <= 0 || item.xCm < 0 || item.rightCm > len + 0.01) return false;
+    } else if (!isRectInsidePolygon(
       item.xCm,
       item.yCm,
       item.rightCm,
@@ -297,14 +291,9 @@ class _EditorScreenState extends State<EditorScreen>
       return false;
     }
 
-    final hitbox = floorPolygon(item);
-
     for (final other in _items) {
       if (other.id == item.id) continue;
-      if (item.type.allowsFloorOverlap || other.type.allowsFloorOverlap) {
-        continue;
-      }
-      if (polygonsOverlap(hitbox, floorPolygon(other))) return false;
+      if (itemsCollide3D(item, other, path)) return false;
     }
 
     return true;
@@ -323,10 +312,33 @@ class _EditorScreenState extends State<EditorScreen>
     final index = _items.indexWhere((e) => e.id == dragId);
     if (index == -1) return;
 
+    final item = _items[index];
+
+    if (item.isWallFurniture) {
+      final len = _wallEdgeLength(item.wallEdgeIndex!);
+      final clamped = len > 0
+          ? item.copyWith(
+              xCm: item.xCm.clamp(
+                0.0,
+                math.max(0.0, len - item.effectiveWidthCm).toDouble(),
+              ),
+            )
+          : item;
+
+      if (!_canPlace(clamped)) {
+        setState(() => _items[index] = item.copyWith(xCm: startX));
+        _queueSave();
+      } else if (clamped.xCm != item.xCm) {
+        setState(() => _items[index] = clamped);
+        _queueSave();
+      }
+      return;
+    }
+
     // Tumpang tindih yang tidak diizinkan: kembali ke posisi awal geseran.
-    if (!_canPlace(_items[index])) {
+    if (!_canPlace(item)) {
       setState(() {
-        _items[index] = _items[index].copyWith(xCm: startX, yCm: startY);
+        _items[index] = item.copyWith(xCm: startX, yCm: startY);
       });
       _queueSave();
     }
@@ -334,17 +346,143 @@ class _EditorScreenState extends State<EditorScreen>
 
   /// Jarak furnitur ke tepi denah, untuk pemasangan yang presisi.
   String _positionInfo(FurnitureItem item) {
-    return context.l10n.positionInfo(item.xCm.round(), item.yCm.round());
+    final s = context.l10n;
+
+    if (item.isWallFurniture) {
+      final edge = item.wallEdgeIndex!;
+      final remaining = _wallEdgeLength(edge) - item.rightCm;
+
+      return '${s.wallOption(edge + 1)} · ${s.wallOffsetInfo(item.xCm.round(), remaining.round(), item.elevationCm.round())}';
+    }
+
+    return s.positionInfo(item.xCm.round(), item.yCm.round());
   }
 
-  /// Panjang tiap sisi denah lantai (cm), untuk menghubungkan dinding. // FINISH
-  List<double> _roomEdgeLengths() {
+  /// Panjang sisi denah lantai (cm). Sisi melengkung/terlalu pendek tidak
+  /// bisa dipakai untuk memasang furnitur dinding.
+  double _wallEdgeLength(int edge) {
     final path = widget.project.currentPath;
 
-    return [
-      for (var i = 0; i < path.length; i++)
-        (path.p(i + 1) - path.p(i)).distance,
-    ];
+    if (edge < 0 || edge >= path.length || path.arcOf(edge) != null) return 0;
+
+    return (path.p(edge + 1) - path.p(edge)).distance;
+  }
+
+  List<double> get _wallEdgeLengths => [
+    for (var i = 0; i < widget.project.currentPath.length; i++)
+      _wallEdgeLength(i),
+  ];
+
+  /// Memindahkan furnitur ke dinding tertentu (atau kembali ke lantai).
+  /// Hasil: null = dibatalkan, -1 = lantai, >= 0 = indeks sisi dinding.
+  Future<void> _chooseWall(FurnitureItem item) async {
+    final lengths = _wallEdgeLengths;
+    final chosen = await showModalBottomSheet<int>(
+      context: context,
+      builder: (_) {
+        final s = context.l10n;
+
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                child: Text(
+                  s.chooseWallTitle,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.forest,
+                  ),
+                ),
+              ),
+              for (var i = 0; i < lengths.length; i++)
+                if (lengths[i] >= 1)
+                  ListTile(
+                    leading: const Icon(Icons.wallpaper_outlined),
+                    title: Text(s.wallOption(i + 1)),
+                    trailing: Text('${lengths[i].round()} cm'),
+                    selected: item.wallEdgeIndex == i,
+                    onTap: () => Navigator.pop(context, i),
+                  ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (chosen == null || !mounted) return;
+    if (item.wallEdgeIndex == chosen) return;
+
+    final index = _items.indexWhere((entry) => entry.id == item.id);
+    if (index == -1) return;
+
+    final x = item.xCm.clamp(
+      0.0,
+      math.max(0.0, lengths[chosen] - item.effectiveWidthCm).toDouble(),
+    );
+
+    setState(() {
+      _items[index] = item.copyWith(
+        wallEdgeIndex: chosen,
+        xCm: x,
+        yCm: 0,
+        rotation: 0,
+        elevationCm: item.isWallFurniture ? item.elevationCm : 0,
+        heightCm: item.isWallFurniture ? item.heightCm : 0,
+      );
+    });
+
+    _scheduleSave();
+  }
+
+  /// Menambahkan furnitur dinding baru ke tengah sisi pertama yang muat.
+  void _addWallFurniture(FurnitureType type) {
+    final lengths = _wallEdgeLengths;
+    var edge = -1;
+
+    for (var i = 0; i < lengths.length; i++) {
+      if (lengths[i] >= type.defaultWidthCm) {
+        edge = i;
+        break;
+      }
+    }
+
+    if (edge == -1) {
+      for (var i = 0; i < lengths.length; i++) {
+        if (lengths[i] >= 40) {
+          edge = i;
+          break;
+        }
+      }
+    }
+
+    if (edge == -1) return;
+
+    final width = math.min(type.defaultWidthCm, lengths[edge]);
+
+    final item = FurnitureItem(
+      id: IdGenerator.next(),
+      type: type,
+      xCm: math.max(0.0, (lengths[edge] - width) / 2),
+      yCm: 0,
+      widthCm: width,
+      lengthCm: type.defaultLengthCm,
+      heightCm: type.defaultWallDepthCm,
+      elevationCm: type.defaultElevationCm,
+      wallEdgeIndex: edge,
+      openingKind: type.defaultOpeningKind,
+    );
+
+    setState(() {
+      _items.add(item);
+      _selectedId = item.id;
+    });
+
+    _scheduleSave();
   }
 
   /// Mencari posisi terdekat dari tengah ruangan yang berada di dalam
@@ -383,11 +521,11 @@ class _EditorScreenState extends State<EditorScreen>
       firstInside ??= c;
 
       final overlaps = _items.any(
-        (other) =>
-            c.dx < other.rightCm &&
-            c.dx + w > other.xCm &&
-            c.dy < other.bottomCm &&
-            c.dy + l > other.yCm,
+        (other) => itemsCollide3D(
+          item.copyWith(xCm: c.dx, yCm: c.dy),
+          other,
+          widget.project.currentPath,
+        ),
       );
 
       if (!overlaps) return c;
@@ -397,6 +535,20 @@ class _EditorScreenState extends State<EditorScreen>
   }
 
   void _addFurniture(FurnitureType type) {
+    if (type.isWallType) {
+      _addWallFurniture(type);
+
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(context.l10n.addedToPlan(type.label)),
+            duration: const Duration(milliseconds: 1200),
+          ),
+        );
+      return;
+    }
+
     var item = FurnitureItem(
       id: IdGenerator.next(),
       type: type,
@@ -432,6 +584,32 @@ class _EditorScreenState extends State<EditorScreen>
 
     final item = _items[index];
 
+    if (item.isWallFurniture) {
+      final path = widget.project.currentPath;
+      final edge = item.wallEdgeIndex!;
+
+      if (edge >= 0 && edge < path.length && path.arcOf(edge) == null) {
+        final len = (path.p(edge + 1) - path.p(edge)).distance.toDouble();
+        final dir = wallRightDirection(path, edge);
+        final delta = offsetDot(Offset(dx, dy), dir);
+        final maxX = math.max(0.0, len - item.effectiveWidthCm).toDouble();
+
+        if (_dragId != id) {
+          _dragId = id;
+          _dragRawX = item.xCm;
+          _dragStartX = item.xCm;
+        }
+
+        _dragRawX = (_dragRawX + delta).clamp(0.0, maxX).toDouble();
+        final x = _snap(_dragRawX).clamp(0.0, maxX).toDouble();
+
+        setState(() => _items[index] = item.copyWith(xCm: x));
+        _scheduleSave();
+      }
+
+      return;
+    }
+
     // Awal geseran: catat posisi asli furnitur.
     if (_dragId != id) {
       _dragId = id;
@@ -465,7 +643,7 @@ class _EditorScreenState extends State<EditorScreen>
 
   void _rotateSelected() {
     final item = _selectedItem;
-    if (item == null) return;
+    if (item == null || item.isWallFurniture) return;
 
     final rotated = item
         .copyWith(rotation: (item.rotation + 90) % 180)
@@ -482,6 +660,21 @@ class _EditorScreenState extends State<EditorScreen>
   void _duplicateSelected() {
     final item = _selectedItem;
     if (item == null) return;
+
+    if (item.isWallFurniture) {
+      final duplicate = item.copyWith(
+        id: IdGenerator.next(),
+        xCm: item.xCm + 20,
+      );
+
+      setState(() {
+        _items.add(duplicate);
+        _selectedId = duplicate.id;
+      });
+
+      _scheduleSave();
+      return;
+    }
 
     // copyWith mempertahankan bentuk, titik kustom, nama, bahan, dan tinggi.
     final duplicate = item
@@ -506,10 +699,12 @@ class _EditorScreenState extends State<EditorScreen>
     final item = _selectedItem;
     if (item == null) return;
 
-    final maxFactor = math.min(
-      widget.project.widthCm / item.effectiveWidthCm,
-      widget.project.lengthCm / item.effectiveLengthCm,
-    );
+    final maxFactor = item.isWallFurniture
+        ? 1.0
+        : math.min(
+            widget.project.widthCm / item.effectiveWidthCm,
+            widget.project.lengthCm / item.effectiveLengthCm,
+          );
 
     final minSide = math.min(item.widthCm, item.lengthCm);
 
@@ -520,19 +715,30 @@ class _EditorScreenState extends State<EditorScreen>
     // Tidak ada perubahan berarti (sudah mentok minimum atau maksimum).
     if (factor < 1 ? f >= 1 : f <= 1) return;
 
-    final resized = item
-        .copyWith(
-          widthCm: item.widthCm * f,
-          lengthCm: item.lengthCm * f,
-          heightCm: item.model != null && item.heightCm > 0
-              ? item.heightCm * f
-              : null,
-        )
-        .fittedTo(widget.project.widthCm, widget.project.lengthCm);
+    final resized = item.copyWith(
+      widthCm: item.widthCm * f,
+      lengthCm: item.lengthCm * f,
+      heightCm:
+          (item.model != null || item.isWallFurniture) && item.heightCm > 0
+          ? item.heightCm * f
+          : null,
+    );
+
+    final clamped = item.isWallFurniture
+        ? resized.copyWith(
+            xCm: resized.xCm.clamp(
+              0.0,
+              math.max(
+                0.0,
+                _wallEdgeLength(item.wallEdgeIndex!) - resized.effectiveWidthCm,
+              ),
+            ),
+          )
+        : resized.fittedTo(widget.project.widthCm, widget.project.lengthCm);
 
     setState(() {
       final index = _items.indexWhere((entry) => entry.id == item.id);
-      if (index != -1) _items[index] = resized;
+      if (index != -1) _items[index] = clamped;
     });
 
     _scheduleSave();
@@ -552,10 +758,13 @@ class _EditorScreenState extends State<EditorScreen>
 
   List<String> _computeWarnings(List<WallFootprint> wallPrints) {
     final s = context.l10n;
+    final path = widget.project.currentPath;
     final warnings = <String>[];
+    final floorItems = _items.where((item) => !item.isWallFurniture).toList();
+    final wallItems = _items.where((item) => item.isWallFurniture).toList();
 
-    for (var i = 0; i < _items.length; i++) {
-      final item = _items[i];
+    for (var i = 0; i < floorItems.length; i++) {
+      final item = floorItems[i];
 
       // Diperiksa terhadap bentuk ruangan yang sebenarnya, bukan hanya
       // bounding box, sehingga bentuk L/U dan lengkung ikut diperhitungkan.
@@ -571,26 +780,26 @@ class _EditorScreenState extends State<EditorScreen>
         warnings.add(s.warnOutside(item.displayName));
       }
 
-      for (var j = i + 1; j < _items.length; j++) {
-        final other = _items[j];
+      for (var j = i + 1; j < floorItems.length; j++) {
+        final other = floorItems[j];
 
-        if (item.type.allowsFloorOverlap || other.type.allowsFloorOverlap) {
-          continue;
-        }
-
-        final overlaps =
-            item.xCm < other.rightCm &&
-            item.rightCm > other.xCm &&
-            item.yCm < other.bottomCm &&
-            item.bottomCm > other.yCm;
-
-        if (overlaps) {
+        if (itemsCollide3D(item, other, path)) {
           warnings.add(s.warnOverlap(item.displayName, other.displayName));
         }
       }
     }
 
-    for (final hit in findWallHits(wallPrints, _items)) {
+    for (var i = 0; i < wallItems.length; i++) {
+      for (var j = i + 1; j < wallItems.length; j++) {
+        if (itemsCollide3D(wallItems[i], wallItems[j], path)) {
+          warnings.add(
+            s.warnOverlap(wallItems[i].displayName, wallItems[j].displayName),
+          );
+        }
+      }
+    }
+
+    for (final hit in findWallHits(wallPrints, floorItems)) {
       warnings.add(s.warnWallHit(hit.wall.label, hit.floor.displayName));
     }
 
@@ -608,16 +817,32 @@ class _EditorScreenState extends State<EditorScreen>
 
     if (values == null || !mounted) return;
 
-    final updated = item
-        .copyWith(
-          xCm: values['x']!,
-          yCm: values['y']!,
-          widthCm: values['width']!,
-          lengthCm: values['length']!,
-          elevationCm: values['elevation']!,
-          rotation: values['rotation']!.round(),
-        )
-        .fittedTo(widget.project.widthCm, widget.project.lengthCm);
+    final updated = item.isWallFurniture
+        ? item.copyWith(
+            xCm: values['x']!.clamp(
+              0.0,
+              math.max(
+                0.0,
+                _wallEdgeLength(item.wallEdgeIndex!) -
+                    values['width']!.toDouble(),
+              ),
+            ),
+            yCm: 0,
+            widthCm: values['width']!,
+            lengthCm: values['length']!,
+            elevationCm: values['elevation']!,
+            rotation: 0,
+          )
+        : item
+              .copyWith(
+                xCm: values['x']!,
+                yCm: values['y']!,
+                widthCm: values['width']!,
+                lengthCm: values['length']!,
+                elevationCm: values['elevation']!,
+                rotation: values['rotation']!.round(),
+              )
+              .fittedTo(widget.project.widthCm, widget.project.lengthCm);
 
     final index = _items.indexWhere((entry) => entry.id == item.id);
     if (index == -1) return;
@@ -650,6 +875,40 @@ class _EditorScreenState extends State<EditorScreen>
     setState(() => _items[index] = updated);
 
     _scheduleSave();
+  }
+
+  /// Memilih aset 3D tersimpan lalu memasangnya dengan ukuran dan jejak
+  /// yang mengikuti model secara otomatis.
+  Future<void> _openModelAssets() async {
+    final asset = await Navigator.of(context).push<ModelAsset>(
+      MaterialPageRoute<ModelAsset>(builder: (_) => const ModelAssetsScreen()),
+    );
+
+    if (asset == null || !mounted) return;
+
+    final item = itemFromModelAsset(
+      asset,
+      widget.project.widthCm,
+      widget.project.lengthCm,
+    );
+
+    final spot = _findFreeSpot(item);
+
+    setState(() {
+      _items.add(item.copyWith(xCm: spot.dx, yCm: spot.dy));
+      _selectedId = item.id;
+    });
+
+    _scheduleSave();
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(context.l10n.addedToPlan(asset.name)),
+          duration: const Duration(milliseconds: 1200),
+        ),
+      );
   }
 
   void _openCutList() {
@@ -694,107 +953,17 @@ class _EditorScreenState extends State<EditorScreen>
   }
 
   Future<void> _showFurnitureCatalog() async {
-    final result = await showModalBottomSheet<Object>(
+    final type = await showModalBottomSheet<FurnitureType>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.ivory,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (_) => _FurnitureCatalogSheet(
-        roomWidthCm: widget.project.widthCm,
-        roomLengthCm: widget.project.lengthCm,
-      ),
+      builder: (_) => const _FurnitureCatalogSheet(),
     );
 
-    if (!mounted || result == null) return;
-    if (result is FurnitureType) _addFurniture(result);
-    if (result is FurnitureItem) _addImportedFurniture(result);
-  }
-
-  void _addImportedFurniture(FurnitureItem template) {
-    var item = template.copyWith(id: IdGenerator.next(), xCm: 0, yCm: 0);
-    item = item.fittedTo(widget.project.widthCm, widget.project.lengthCm);
-    final spot = _findFreeSpot(item);
-    item = item.copyWith(xCm: spot.dx, yCm: spot.dy);
-    setState(() {
-      _items.add(item);
-      _selectedId = item.id;
-    });
-    _scheduleSave();
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(context.l10n.addedToPlan(item.displayName)),
-          duration: const Duration(milliseconds: 1200),
-        ),
-      );
-  }
-
-  /// Menyimpan daftar dinding setiap kali editor dinding berubah, tanpa
-  /// menutup editor. Furnitur terkini ikut disimpan. // FINISH
-  Future<void> _autosaveSurfaces(List<RoomSurface> list) async {
-    _surfacesOverride = list;
-
-    if (widget.project.id.isEmpty) return;
-
-    try {
-      await RoomcraftStorage.saveProject(
-        widget.project.copyWith(
-          furniture: List<FurnitureItem>.unmodifiable(_items),
-          surfaces: list,
-          updatedAt: DateTime.now(),
-        ),
-      );
-    } catch (_) {
-      // Gagal simpan otomatis tidak mengganggu; simpan akhir akan mencoba lagi.
-    }
-  }
-
-  /// Membuka daftar dinding dan profil bebas. Jika ada perubahan, proyek
-  /// disimpan lalu editor dibuka ulang agar data selalu sinkron.
-  Future<void> _openSurfaces() async {
-    final result = await Navigator.of(context).push<List<RoomSurface>>(
-      MaterialPageRoute<List<RoomSurface>>(
-        builder: (_) => SurfacesScreen(
-          surfaces: _currentSurfaces, // FINISH
-          roomEdgeLengthsCm: _roomEdgeLengths(),
-          onAutosave: _autosaveSurfaces,
-        ),
-      ),
-    );
-
-    if (result == null || !mounted) return;
-
-    _saveDebounce?.cancel();
-
-    final updated = widget.project.copyWith(
-      furniture: List<FurnitureItem>.of(_items),
-      surfaces: result,
-      updatedAt: DateTime.now(),
-    );
-
-    // Mencegah dispose editor lama menimpa data dengan daftar lama.
-    _dirty = false;
-
-    try {
-      await RoomcraftStorage.saveProject(updated);
-    } catch (_) {
-      _dirty = true;
-
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.l10n.saveError)));
-      return;
-    }
-
-    if (!mounted) return;
-
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => EditorScreen(project: updated)),
-    );
+    if (type != null && mounted) _addFurniture(type);
   }
 
   /// Membuka editor bentuk. Jika diterapkan, proyek disimpan lalu editor
@@ -813,10 +982,7 @@ class _EditorScreenState extends State<EditorScreen>
     _saveDebounce?.cancel();
 
     final updated = widget.project
-        .copyWith(
-          furniture: List<FurnitureItem>.of(_items),
-          surfaces: _currentSurfaces, // FINISH
-        )
+        .copyWith(furniture: List<FurnitureItem>.of(_items))
         .withRoomPath(path)
         .copyWith(updatedAt: DateTime.now());
 
@@ -847,44 +1013,40 @@ class _EditorScreenState extends State<EditorScreen>
     messenger.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _exportAndShareDesign({required bool is3d}) async {
+  Future<void> _exportAndShareDesign() async {
     if (_isExporting) return;
 
     final s = context.l10n;
+    final wallPrints = buildWallFootprints(
+      path: widget.project.currentPath,
+      items: _items,
+    );
 
     setState(() => _isExporting = true);
 
     try {
+      final pngBytes = _is3D
+          ? await renderRoom3DPng(
+              project: widget.project,
+              items: List<FurnitureItem>.of(_items),
+              camera: _room3DKey.currentState?.camera,
+            )
+          : await renderRoomPng(
+              widthCm: widget.project.widthCm,
+              lengthCm: widget.project.lengthCm,
+              roomPoints: _roomPoints,
+              items: [
+                ..._items.where((item) => !item.isWallFurniture),
+                for (final wall in wallPrints) wall.item,
+              ],
+            );
+
       final safeName = widget.project.name
           .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
           .trim();
-      final base = safeName.isEmpty ? 'design' : safeName;
 
-      final Uint8List pngBytes;
-      final String fileName;
-      if (is3d) {
-        pngBytes = await _room3dKey.currentState?.exportPng() ??
-            await renderRoom3dPng(
-              project: widget.project.copyWith(surfaces: _currentSurfaces),
-              items: List<FurnitureItem>.of(_items),
-            );
-        fileName = 'roomcraft_${base}_3d.png';
-      } else {
-        pngBytes = await renderRoomPng(
-          widthCm: widget.project.widthCm,
-          lengthCm: widget.project.lengthCm,
-          roomPoints: _roomPoints,
-          items: [
-            ..._items,
-            for (final wall in buildWallFootprints(
-              path: widget.project.currentPath,
-              surfaces: _currentSurfaces,
-            ))
-              wall.item,
-          ],
-        );
-        fileName = 'roomcraft_$base.png';
-      }
+      final fileName =
+          'roomcraft_${safeName.isEmpty ? "design" : safeName}.png';
 
       final message = [
         s.shareRoom(widget.project.name),
@@ -926,7 +1088,7 @@ class _EditorScreenState extends State<EditorScreen>
     final selected = _selectedItem;
     final wallPrints = buildWallFootprints(
       path: widget.project.currentPath,
-      surfaces: _currentSurfaces,
+      items: _items,
     );
     final warnings = _computeWarnings(wallPrints);
 
@@ -938,83 +1100,43 @@ class _EditorScreenState extends State<EditorScreen>
         elevation: 0,
         titleSpacing: 0,
         actions: [
+          IconButton(
+            tooltip: s.editShapeTooltip,
+            onPressed: _editRoomShape,
+            icon: const Icon(Icons.architecture),
+          ),
           PopupMenuButton<String>(
+            tooltip: s.proToolsTooltip,
+            icon: const Icon(Icons.construction_outlined),
             onSelected: (value) {
               switch (value) {
-                case 'shape':
-                  _editRoomShape();
-                case 'surfaces':
-                  _openSurfaces();
                 case 'measure':
                   _openMeasure();
                 case 'elevation':
                   _openElevation();
                 case 'cut':
                   _openCutList();
+                case 'assets':
+                  unawaited(_openModelAssets());
               }
             },
             itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'shape',
-                child: _MenuRow(
-                  icon: Icons.architecture,
-                  label: s.editShapeTooltip,
-                ),
-              ),
-              PopupMenuItem(
-                value: 'surfaces',
-                child: _MenuRow(
-                  icon: Icons.layers_outlined,
-                  label: s.surfacesTooltip,
-                ),
-              ),
-              const PopupMenuDivider(),
               PopupMenuItem(value: 'measure', child: Text(s.measureMenu)),
               PopupMenuItem(value: 'elevation', child: Text(s.elevationMenu)),
               PopupMenuItem(value: 'cut', child: Text(s.cutListMenu)),
+              PopupMenuItem(value: 'assets', child: Text(s.modelAssetsMenu)),
             ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.tune, size: 20),
-                  const SizedBox(width: 6),
-                  Text(
-                    s.toolsLabel,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ),
-          PopupMenuButton<String>(
+          IconButton(
             tooltip: s.exportTooltip,
-            enabled: !_isExporting,
-            onSelected: (value) => _exportAndShareDesign(is3d: value == '3d'),
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: '2d',
-                child: _MenuRow(icon: Icons.grid_on_outlined, label: s.export2d),
-              ),
-              PopupMenuItem(
-                value: '3d',
-                child: _MenuRow(icon: Icons.view_in_ar_outlined, label: s.export3d),
-              ),
-            ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: _isExporting
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.ios_share),
-            ),
+            onPressed: _isExporting ? null : _exportAndShareDesign,
+            icon: _isExporting
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.ios_share),
           ),
           const SizedBox(width: 4),
         ],
@@ -1041,10 +1163,9 @@ class _EditorScreenState extends State<EditorScreen>
                       ),
                       Text(
                         s.workspaceHint,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 11,
+                          fontSize: 9,
+                          letterSpacing: 1.5,
                           color: AppColors.muted,
                         ),
                       ),
@@ -1110,10 +1231,8 @@ class _EditorScreenState extends State<EditorScreen>
                   Positioned.fill(
                     child: _is3D
                         ? Room3DView(
-                            key: _room3dKey,
-                            project: widget.project.copyWith(
-                              surfaces: _currentSurfaces,
-                            ),
+                            key: _room3DKey,
+                            project: widget.project,
                             items: List<FurnitureItem>.of(_items),
                             selectedId: _selectedId,
                             onSelect: (id) => setState(() => _selectedId = id),
@@ -1134,20 +1253,21 @@ class _EditorScreenState extends State<EditorScreen>
                               lengthCm: widget.project.lengthCm,
                               roomPoints: _roomPoints,
                               items: [
-                                ..._items,
+                                ..._items.where(
+                                  (item) => !item.isWallFurniture,
+                                ),
                                 for (final wall in wallPrints) wall.item,
                               ],
                               selectedId: _selectedId,
                               showGrid: _showGrid,
                               onSelect: (id) => setState(
-                                () => _selectedId = isWallFootprintId(id)
-                                    ? null
-                                    : id,
+                                () => _selectedId = wallItemIdFromFootprint(id),
                               ),
-                              onMove: (id, dx, dy) {
-                                if (isWallFootprintId(id)) return;
-                                _moveFurniture(id, dx, dy);
-                              },
+                              onMove: (id, dx, dy) => _moveFurniture(
+                                wallItemIdFromFootprint(id) ?? id,
+                                dx,
+                                dy,
+                              ),
                               onMoveEnd: _endDrag,
                             ),
                           ),
@@ -1168,6 +1288,7 @@ class _EditorScreenState extends State<EditorScreen>
               _SelectedFurnitureToolbar(
                 item: selected,
                 infoText: _positionInfo(selected),
+                onChooseWall: () => _chooseWall(selected),
                 onRotate: _rotateSelected,
                 onDuplicate: _duplicateSelected,
                 onSmaller: () => _resizeSelected(0.9),
@@ -1226,14 +1347,14 @@ class _RoomMetrics extends StatelessWidget {
           Expanded(
             child: _Metric(
               label: s.metricDimensions,
-              value: '${widthCm.round()} Ã— ${lengthCm.round()} cm',
+              value: '${widthCm.round()} × ${lengthCm.round()} cm',
             ),
           ),
           const SizedBox(width: 8),
           Expanded(
             child: _Metric(
               label: s.metricArea,
-              value: '${areaM2.toStringAsFixed(2)} mÂ²',
+              value: '${areaM2.toStringAsFixed(2)} m²',
             ),
           ),
           const SizedBox(width: 8),
@@ -1270,10 +1391,10 @@ class _Metric extends StatelessWidget {
           Text(
             label,
             style: const TextStyle(
-              fontSize: 10,
-              letterSpacing: 0.2,
+              fontSize: 9,
+              letterSpacing: 0.7,
               color: AppColors.muted,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 4),
@@ -1396,13 +1517,7 @@ class _GridControls extends StatelessWidget {
 /// dan kategori tidak ter-reset ketika sheet dibangun ulang
 /// (mis. saat keyboard muncul).
 class _FurnitureCatalogSheet extends StatefulWidget {
-  const _FurnitureCatalogSheet({
-    required this.roomWidthCm,
-    required this.roomLengthCm,
-  });
-
-  final double roomWidthCm;
-  final double roomLengthCm;
+  const _FurnitureCatalogSheet();
 
   @override
   State<_FurnitureCatalogSheet> createState() => _FurnitureCatalogSheetState();
@@ -1417,130 +1532,19 @@ class _FurnitureCatalogSheetState extends State<_FurnitureCatalogSheet> {
 
   String _query = '';
   FurnitureCategory? _category;
-  List<FurnitureItem> _assets = [];
-  bool _importing = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _assets = RoomcraftStorage.loadImportedAssets();
-  }
-
-  static FurnitureItem _assetFromModel(
-    BuiltModel built,
-    String fileName,
-    double roomW,
-    double roomL,
-  ) {
-    final name = fileName.replaceAll(RegExp(r'\.[^.]+$'), '').trim();
-    final maxDim = math.max(built.sizeX, math.max(built.sizeY, built.sizeZ));
-    final limit =
-        math.min(math.min(roomW, roomL) * 0.6, 180.0).clamp(20.0, 180.0);
-    final scale = maxDim > 1e-6 ? limit / maxDim : 1.0;
-    final w = math.max(5.0, built.sizeX * scale);
-    final l = math.max(5.0, built.sizeZ * scale);
-    final h = math.max(5.0, built.sizeY * scale);
-
-    final fp = built.model.footprint();
-    final pts = fp.length >= 3
-        ? fp
-        : const [
-            RoomPoint(0, 0),
-            RoomPoint(1, 0),
-            RoomPoint(1, 1),
-            RoomPoint(0, 1),
-          ];
-    final shapePath =
-        RoomPath.fromPoints([for (final p in pts) RoomPoint(p.x * w, p.y * l)]);
-
-    return FurnitureItem(
-      id: IdGenerator.next(),
-      type: FurnitureType.custom,
-      xCm: 0,
-      yCm: 0,
-      widthCm: w,
-      lengthCm: l,
-      heightCm: h,
-      shape: FurnitureShape.polygon,
-      customPoints: pts,
-      customName: name.isEmpty ? 'Model 3D' : name,
-      shapePath: shapePath,
-      model: built.model,
-    );
-  }
-
-  void _snack(String text) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  Future<void> _importAsset() async {
-    if (_importing) return;
-    final s = context.l10n;
-    setState(() => _importing = true);
-    try {
-      final picked = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const ['obj', 'stl'],
-      );
-      if (picked.isEmpty) return;
-      final bytes = await picked.single.readAsBytes();
-      if (bytes.isEmpty) {
-        _snack(s.importFailed);
-        return;
-      }
-      final fileName = picked.single.name;
-      final parsed = parseModelData(bytes: bytes);
-      if (parsed.error != null) {
-        _snack(
-          parsed.error == parseUnsupported ? s.importUnsupported : s.importEmpty,
-        );
-        return;
-      }
-      final built = buildModelAuto(parsed.mesh!);
-      if (built == null) {
-        _snack(s.importEmpty);
-        return;
-      }
-      final item = _assetFromModel(
-        built,
-        fileName,
-        widget.roomWidthCm,
-        widget.roomLengthCm,
-      );
-      await RoomcraftStorage.saveImportedAsset(item);
-      if (!mounted) return;
-      Navigator.pop(context, item);
-    } catch (_) {
-      _snack(s.importFailed);
-    } finally {
-      if (mounted) setState(() => _importing = false);
-    }
-  }
-
-  Future<void> _deleteAsset(FurnitureItem asset) async {
-    await RoomcraftStorage.deleteImportedAsset(asset.id);
-    if (!mounted) return;
-    setState(() => _assets = RoomcraftStorage.loadImportedAssets());
-    _snack(context.l10n.assetDeleted);
-  }
 
   @override
   Widget build(BuildContext context) {
     final s = context.l10n;
-    final q = _query.toLowerCase();
 
     final filtered = FurnitureType.values.where((type) {
-      final matchesQuery = type.label.toLowerCase().contains(q);
+      final matchesQuery = type.label.toLowerCase().contains(
+        _query.toLowerCase(),
+      );
       final matchesCategory = _category == null || type.category == _category;
+
       return matchesQuery && matchesCategory;
     }).toList();
-
-    final assets = _assets
-        .where((a) => a.displayName.toLowerCase().contains(q))
-        .toList();
 
     return SafeArea(
       child: Padding(
@@ -1610,59 +1614,9 @@ class _FurnitureCatalogSheetState extends State<_FurnitureCatalogSheet> {
                     .toList(),
               ),
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                FilledButton.tonalIcon(
-                  onPressed: _importing ? null : _importAsset,
-                  icon: _importing
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.view_in_ar_outlined),
-                  label: Text(s.import3d),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    s.import3dHint,
-                    style: const TextStyle(color: AppColors.muted, fontSize: 11),
-                  ),
-                ),
-              ],
-            ),
-            if (assets.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                s.myAssets,
-                style: const TextStyle(
-                  color: AppColors.forest,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: 92,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: assets.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, i) {
-                    final a = assets[i];
-                    return _AssetTile(
-                      item: a,
-                      onTap: () => Navigator.pop(context, a),
-                      onDelete: () => _deleteAsset(a),
-                    );
-                  },
-                ),
-              ),
-            ],
             const SizedBox(height: 12),
             Flexible(
-              child: filtered.isEmpty && assets.isEmpty
+              child: filtered.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.all(24),
                       child: Center(child: Text(s.furnitureNotFound)),
@@ -1672,7 +1626,7 @@ class _FurnitureCatalogSheetState extends State<_FurnitureCatalogSheet> {
                       shrinkWrap: true,
                       mainAxisSpacing: 10,
                       crossAxisSpacing: 10,
-                      childAspectRatio: 0.76,
+                      childAspectRatio: 0.92,
                       children: filtered
                           .map(
                             (type) => _CatalogTile(
@@ -1684,70 +1638,6 @@ class _FurnitureCatalogSheetState extends State<_FurnitureCatalogSheet> {
                     ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AssetTile extends StatelessWidget {
-  const _AssetTile({
-    required this.item,
-    required this.onTap,
-    required this.onDelete,
-  });
-
-  final FurnitureItem item;
-  final VoidCallback onTap;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onDelete,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          width: 110,
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            border: Border.all(color: AppColors.line),
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: AppColors.sand,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.view_in_ar,
-                    color: AppColors.forest, size: 20),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                item.displayName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AppColors.forest,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              Text(
-                '${item.widthCm.round()}x${item.lengthCm.round()} cm',
-                style: const TextStyle(color: AppColors.muted, fontSize: 10),
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -1778,20 +1668,18 @@ class _CatalogTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                width: 40,
-                height: 40,
+                width: 48,
+                height: 48,
                 decoration: BoxDecoration(
                   color: type.color.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(13),
                 ),
-                child: Icon(type.icon, color: AppColors.forest, size: 24),
+                child: Icon(type.icon, color: AppColors.forest, size: 26),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               Text(
                 type.label,
                 textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   color: AppColors.forest,
                   fontSize: 11,
@@ -1800,10 +1688,23 @@ class _CatalogTile extends StatelessWidget {
               ),
               const SizedBox(height: 3),
               Text(
-                '${type.defaultWidthCm.round()} x ${type.defaultLengthCm.round()} cm',
+                '${type.defaultWidthCm.round()} × '
+                '${type.defaultLengthCm.round()} cm',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: AppColors.muted, fontSize: 10),
+                style: const TextStyle(color: AppColors.muted, fontSize: 8),
               ),
+
+              if (type.isWallType) ...[
+                const SizedBox(height: 4),
+                Text(
+                  context.l10n.wallItemBadge,
+                  style: const TextStyle(
+                    color: AppColors.forest,
+                    fontSize: 8,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -1811,6 +1712,7 @@ class _CatalogTile extends StatelessWidget {
     );
   }
 }
+
 class _FurniturePropertiesDialog extends StatefulWidget {
   const _FurniturePropertiesDialog({required this.item});
 
@@ -1934,8 +1836,8 @@ class _FurniturePropertiesDialogState
             SegmentedButton<int>(
               showSelectedIcon: false,
               segments: const [
-                ButtonSegment(value: 0, label: Text('0Â°')),
-                ButtonSegment(value: 90, label: Text('90Â°')),
+                ButtonSegment(value: 0, label: Text('0°')),
+                ButtonSegment(value: 90, label: Text('90°')),
               ],
               selected: {_rotation},
               onSelectionChanged: (value) =>
@@ -2001,9 +1903,9 @@ class _LayoutWarningPanel extends StatelessWidget {
     margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(
-      color: AppColors.warningBg,
+      color: const Color(0xFFFFF1D6),
       borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: AppColors.warningBorder),
+      border: Border.all(color: const Color(0xFFE8C47C)),
     ),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2011,39 +1913,22 @@ class _LayoutWarningPanel extends StatelessWidget {
         const Icon(
           Icons.warning_amber_rounded,
           size: 18,
-          color: AppColors.warningIcon,
+          color: Color(0xFF8A5A00),
         ),
         const SizedBox(width: 8),
         Expanded(
           child: Text(
             warnings.take(2).join(' '),
-            style: const TextStyle(fontSize: 12, color: AppColors.warningText),
+            style: const TextStyle(fontSize: 11, color: Color(0xFF684500)),
           ),
         ),
         if (warnings.length > 2)
           Text(
             '+${warnings.length - 2}',
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
           ),
       ],
     ),
-  );
-}
-
-/// Baris menu dengan ikon dan label teks.
-class _MenuRow extends StatelessWidget {
-  const _MenuRow({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Icon(icon, size: 18, color: AppColors.forest),
-      const SizedBox(width: 10),
-      Text(label),
-    ],
   );
 }
 
@@ -2051,6 +1936,7 @@ class _SelectedFurnitureToolbar extends StatelessWidget {
   const _SelectedFurnitureToolbar({
     required this.item,
     required this.infoText,
+    required this.onChooseWall,
     required this.onRotate,
     required this.onDuplicate,
     required this.onSmaller,
@@ -2062,6 +1948,7 @@ class _SelectedFurnitureToolbar extends StatelessWidget {
 
   final FurnitureItem item;
   final String infoText;
+  final VoidCallback onChooseWall;
   final VoidCallback onRotate;
   final VoidCallback onDuplicate;
   final VoidCallback onSmaller;
@@ -2099,7 +1986,7 @@ class _SelectedFurnitureToolbar extends StatelessWidget {
                 ),
               ),
               Text(
-                '${item.effectiveWidthCm.round()} Ã— '
+                '${item.effectiveWidthCm.round()} × '
                 '${item.effectiveLengthCm.round()} cm',
                 style: const TextStyle(color: AppColors.muted, fontSize: 11),
               ),
@@ -2108,7 +1995,7 @@ class _SelectedFurnitureToolbar extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             infoText,
-            style: const TextStyle(color: AppColors.muted, fontSize: 11),
+            style: const TextStyle(color: AppColors.muted, fontSize: 10),
           ),
           const SizedBox(height: 4),
           Wrap(
@@ -2117,10 +2004,17 @@ class _SelectedFurnitureToolbar extends StatelessWidget {
             runSpacing: 0,
             children: [
               _ToolButton(
-                icon: Icons.rotate_90_degrees_cw_outlined,
-                label: s.toolRotate,
-                onTap: onRotate,
+                icon: Icons.wallpaper_outlined,
+                label: s.toolWall,
+                onTap: onChooseWall,
+                highlight: item.isWallFurniture,
               ),
+              if (!item.isWallFurniture)
+                _ToolButton(
+                  icon: Icons.rotate_90_degrees_cw_outlined,
+                  label: s.toolRotate,
+                  onTap: onRotate,
+                ),
               _ToolButton(
                 icon: Icons.copy_outlined,
                 label: s.toolDuplicate,
@@ -2141,11 +2035,12 @@ class _SelectedFurnitureToolbar extends StatelessWidget {
                 label: s.toolAdjust,
                 onTap: onEditProperties,
               ),
-              _ToolButton(
-                icon: Icons.handyman_outlined,
-                label: s.builderTool,
-                onTap: onBuilder,
-              ),
+              if (!item.isWallFurniture)
+                _ToolButton(
+                  icon: Icons.handyman_outlined,
+                  label: s.builderTool,
+                  onTap: onBuilder,
+                ),
               _ToolButton(
                 icon: Icons.delete_outline,
                 label: s.toolDelete,
@@ -2166,19 +2061,25 @@ class _ToolButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.danger = false,
+    this.highlight = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool danger;
+  final bool highlight;
 
   @override
   Widget build(BuildContext context) {
     return TextButton(
       onPressed: onTap,
       style: TextButton.styleFrom(
-        foregroundColor: danger ? AppColors.danger : AppColors.forest,
+        foregroundColor: danger
+            ? AppColors.danger
+            : highlight
+            ? Theme.of(context).colorScheme.primary
+            : AppColors.forest,
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
         minimumSize: const Size(44, 34),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -2186,12 +2087,11 @@ class _ToolButton extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 19),
+          Icon(icon, size: 18),
           const SizedBox(height: 2),
-          Text(label, maxLines: 1, style: const TextStyle(fontSize: 10)),
+          Text(label, style: const TextStyle(fontSize: 9)),
         ],
       ),
     );
   }
 }
-
