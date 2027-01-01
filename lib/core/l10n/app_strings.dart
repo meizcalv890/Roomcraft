@@ -265,6 +265,14 @@ class AppStrings {
         return _t('Refrigerator', 'Kulkas');
       case FurnitureType.plant:
         return _t('Plant', 'Tanaman');
+      case FurnitureType.wallShelf:
+        return _t('Wall shelf', 'Rak dinding');
+      case FurnitureType.wallCabinet:
+        return _t('Wall cabinet', 'Kabinet dinding');
+      case FurnitureType.wallWindow:
+        return _t('Window', 'Jendela');
+      case FurnitureType.wallDoor:
+        return _t('Door', 'Pintu');
       case FurnitureType.custom:
         return _t('Custom object', 'Objek kustom');
     }
@@ -285,6 +293,8 @@ class AppStrings {
         return _t('Storage', 'Penyimpanan');
       case FurnitureCategory.dining:
         return _t('Dining', 'Makan');
+      case FurnitureCategory.wall:
+        return _t('Wall', 'Dinding');
       case FurnitureCategory.other:
         return _t('Other', 'Lainnya');
     }
@@ -323,6 +333,16 @@ class AppStrings {
   String get toolLarger => _t('Larger', 'Besar');
   String get toolAdjust => _t('Adjust', 'Atur');
   String get toolDelete => _t('Delete', 'Hapus');
+  String get toolWall => _t('Wall', 'Dinding');
+  String get chooseWallTitle => _t('Place on wall', 'Taruh ke dinding');
+  String get floorOption => _t('Floor', 'Lantai');
+  String wallOption(int index) => _t('Wall $index', 'Dinding $index');
+  String wallOffsetInfo(int fromLeft, int toRight, int bottom) => _t(
+    'Left $fromLeft cm · Right $toRight cm · Bottom $bottom cm',
+    'Kiri $fromLeft cm · Kanan $toRight cm · Bawah $bottom cm',
+  );
+  String get addWallFurniture => _t('Add wall item', 'Tambah furnitur dinding');
+  String get wallItemBadge => _t('Wall', 'Dinding');
 
   String positionInfo(int left, int top) => _t(
     'From left $left cm · from top $top cm',

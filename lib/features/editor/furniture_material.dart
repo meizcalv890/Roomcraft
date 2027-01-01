@@ -68,6 +68,14 @@ extension FurnitureTypeHeight on FurnitureType {
         return 180;
       case FurnitureType.plant:
         return 120;
+      case FurnitureType.wallShelf:
+        return 25;
+      case FurnitureType.wallCabinet:
+        return 60;
+      case FurnitureType.wallWindow:
+        return 120;
+      case FurnitureType.wallDoor:
+        return 210;
       case FurnitureType.custom:
         return 75;
     }

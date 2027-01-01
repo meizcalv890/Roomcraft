@@ -8,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import 'furniture_item.dart';
 import 'furniture_painter.dart';
 import 'room_geometry.dart';
+import 'wall_plan.dart';
 
 /// Garis grid gelap untuk setiap kelipatan 1 meter.
 const Color _gridMeterColor = Color(0xFFB9B2A0);
@@ -281,7 +282,7 @@ class _RoomCanvasState extends State<RoomCanvas> {
     final strings = context.l10n;
     final width = item.effectiveWidthCm * scale;
     final height = item.effectiveLengthCm * scale;
-    final isSelected = item.id == widget.selectedId;
+    final isSelected = wallItemIdFromFootprint(item.id) == widget.selectedId;
 
     // Delta gestur dihitung dalam piksel layar, sedangkan kanvas bisa
     // diperbesar oleh InteractiveViewer. Karena itu dibagi dengan zoom.

@@ -9,8 +9,7 @@ import 'furniture_style.dart';
 
 const Color _dimensionColor = Color(0xFF2F6F9F);
 
-/// Menggambar satu furnitur: bentuk, nama, ikon, ukuran, dan (saat dipilih)
-/// garis dimensi gaya gambar kerja.
+/// Menggambar satu furnitur: bentuk, nama, ikon, dan garis dimensi ukuran.
 class FurniturePainter extends CustomPainter {
   FurniturePainter({
     required this.item,
@@ -74,8 +73,7 @@ class FurniturePainter extends CustomPainter {
     );
 
     _paintLabel(canvas, size, path);
-
-    if (selected) _paintDimensionLines(canvas, size);
+    _paintDimensionLines(canvas, size);
   }
 
   void _paintLabel(Canvas canvas, Size size, Path path) {
@@ -101,34 +99,11 @@ class FurniturePainter extends CustomPainter {
       ellipsis: '…',
     )..layout(maxWidth: maxWidth);
 
-    final dimsPainter = TextPainter(
-      text: TextSpan(
-        text:
-            '${item.effectiveWidthCm.round()} × '
-            '${item.effectiveLengthCm.round()} cm',
-        style: TextStyle(
-          fontSize: 9 * uiScale,
-          fontWeight: FontWeight.w500,
-          color: AppColors.forestLight,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      textAlign: TextAlign.center,
-      maxLines: 1,
-      ellipsis: '…',
-    )..layout(maxWidth: maxWidth);
-
-    final showDims =
-        size.width >= 56 * uiScale &&
-        size.height >= namePainter.height + dimsPainter.height + 12 * uiScale;
-
-    final textBlockHeight =
-        namePainter.height + (showDims ? dimsPainter.height + 1 * uiScale : 0);
-
     final icon = item.type.icon;
     final iconSize = 20.0 * uiScale;
 
-    final showIcon = size.height >= iconSize + textBlockHeight + 10 * uiScale;
+    final showIcon =
+        size.height >= iconSize + namePainter.height + 10 * uiScale;
 
     final iconPainter = showIcon
         ? (TextPainter(
@@ -146,8 +121,7 @@ class FurniturePainter extends CustomPainter {
         : null;
 
     final totalHeight =
-        textBlockHeight + (iconPainter == null ? 0 : iconPainter.height + 2);
-
+        namePainter.height + (iconPainter == null ? 0 : iconPainter.height + 2);
     var y = (size.height - totalHeight) / 2;
 
     if (iconPainter != null) {
@@ -159,19 +133,11 @@ class FurniturePainter extends CustomPainter {
     }
 
     namePainter.paint(canvas, Offset((size.width - namePainter.width) / 2, y));
-    y += namePainter.height + 1 * uiScale;
-
-    if (showDims) {
-      dimsPainter.paint(
-        canvas,
-        Offset((size.width - dimsPainter.width) / 2, y),
-      );
-    }
 
     canvas.restore();
   }
 
-  /// Garis dimensi gaya gambar kerja di luar bentuk furnitur.
+  /// Garis dimensi ukuran di luar bentuk furnitur.
   void _paintDimensionLines(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = _dimensionColor

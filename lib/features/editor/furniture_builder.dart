@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/l10n/builder_strings.dart';
 import '../../core/l10n/language_controller.dart';
 import '../../core/l10n/shape_strings.dart';
-import '../../core/l10n/surface_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/units/length_unit.dart';
 import 'furniture_item.dart';

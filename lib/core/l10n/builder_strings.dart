@@ -6,6 +6,7 @@ extension BuilderStrings on AppStrings {
   String _s(String en, String id) => language == AppLanguage.id ? id : en;
 
   String get renameLabel => _s('Rename', 'Ganti nama');
+  String get nameLabel => _s('Name', 'Nama');
 
   String get builderTool => _s('Build', 'Rancang');
   String get builderTitle => _s('Furniture builder', 'Perancang furnitur');
@@ -15,6 +16,7 @@ extension BuilderStrings on AppStrings {
   String get colorLabel => _s('Color', 'Warna');
   String get autoColor => _s('Material color', 'Warna bahan');
   String get thicknessLabel => _s('Panel thickness', 'Tebal papan');
+  String get heightLabel => _s('Height', 'Tinggi');
   String get footprintLabel => _s('Footprint', 'Luas alas');
   String get volumeLabel => _s('Volume (approx.)', 'Volume (perkiraan)');
 

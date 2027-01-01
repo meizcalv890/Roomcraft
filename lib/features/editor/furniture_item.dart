@@ -22,12 +22,66 @@ enum FurnitureType {
   rug,
   refrigerator,
   plant,
+  wallShelf,
+  wallCabinet,
+  wallWindow,
+  wallDoor,
   custom,
 }
 
 extension FurnitureTypeInfo on FurnitureType {
   /// Nama tipe furnitur sesuai bahasa aktif.
   String get label => AppStrings.current.furnitureTypeLabel(this);
+
+  bool get isWallType {
+    switch (this) {
+      case FurnitureType.wallShelf:
+      case FurnitureType.wallCabinet:
+      case FurnitureType.wallWindow:
+      case FurnitureType.wallDoor:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /// Kedalaman menonjol dari dinding (cm) untuk furnitur dinding.
+  double get defaultWallDepthCm {
+    switch (this) {
+      case FurnitureType.wallShelf:
+        return 25;
+      case FurnitureType.wallCabinet:
+        return 60;
+      default:
+        return 5;
+    }
+  }
+
+  double get defaultElevationCm {
+    switch (this) {
+      case FurnitureType.wallShelf:
+        return 140;
+      case FurnitureType.wallCabinet:
+        return 120;
+      case FurnitureType.wallWindow:
+        return 90;
+      case FurnitureType.wallDoor:
+        return 0;
+      default:
+        return 0;
+    }
+  }
+
+  String? get defaultOpeningKind {
+    switch (this) {
+      case FurnitureType.wallWindow:
+        return 'window';
+      case FurnitureType.wallDoor:
+        return 'door';
+      default:
+        return null;
+    }
+  }
 
   double get defaultWidthCm {
     switch (this) {
@@ -59,6 +113,13 @@ extension FurnitureTypeInfo on FurnitureType {
         return 70;
       case FurnitureType.plant:
         return 50;
+      case FurnitureType.wallShelf:
+      case FurnitureType.wallCabinet:
+        return 100;
+      case FurnitureType.wallWindow:
+        return 120;
+      case FurnitureType.wallDoor:
+        return 90;
       case FurnitureType.custom:
         return 100;
     }
@@ -94,6 +155,14 @@ extension FurnitureTypeInfo on FurnitureType {
         return 70;
       case FurnitureType.plant:
         return 50;
+      case FurnitureType.wallShelf:
+        return 30;
+      case FurnitureType.wallCabinet:
+        return 60;
+      case FurnitureType.wallWindow:
+        return 120;
+      case FurnitureType.wallDoor:
+        return 210;
       case FurnitureType.custom:
         return 80;
     }
@@ -212,6 +281,7 @@ class FurnitureItem {
     this.shapePath,
     this.openingKind,
     this.model,
+    this.wallEdgeIndex,
   });
 
   final String id;
@@ -254,6 +324,14 @@ class FurnitureItem {
   /// Jaring 3D hasil impor atau perancang (koordinat 0..1). Lebar, panjang,
   /// dan tinggi furnitur menjadi ukuran modelnya. Null untuk furnitur biasa.
   final FurnitureModel? model;
+
+  /// Sisi denah tempat furnitur dinding dipasang. Null = furnitur lantai.
+  /// Untuk furnitur dinding: xCm = jarak dari awal sisi, yCm tidak dipakai,
+  /// widthCm = lebar sepanjang sisi, lengthCm = tinggi, elevationCm = tinggi
+  /// alas dari lantai, heightCm = kedalaman tonjolan.
+  final int? wallEdgeIndex;
+
+  bool get isWallFurniture => wallEdgeIndex != null;
 
   bool get isOpening => openingKind != null;
 
@@ -327,6 +405,8 @@ class FurnitureItem {
     String? openingKind,
     FurnitureModel? model,
     bool clearModel = false,
+    int? wallEdgeIndex,
+    bool clearWallEdgeIndex = false,
   }) {
     return FurnitureItem(
       id: id ?? this.id,
@@ -347,6 +427,9 @@ class FurnitureItem {
       shapePath: clearShapePath ? null : (shapePath ?? this.shapePath),
       openingKind: openingKind ?? this.openingKind,
       model: clearModel ? null : (model ?? this.model),
+      wallEdgeIndex: clearWallEdgeIndex
+          ? null
+          : (wallEdgeIndex ?? this.wallEdgeIndex),
     );
   }
 
@@ -370,6 +453,7 @@ class FurnitureItem {
       'shapePath': shapePath?.toJson(),
       'openingKind': openingKind,
       'model': model?.toJson(),
+      'wallEdgeIndex': wallEdgeIndex,
     };
   }
 
@@ -395,6 +479,7 @@ class FurnitureItem {
     final rawId = json['id'];
     final rawRotation = json['rotation'];
     final rawOpening = json['openingKind'];
+    final rawEdge = json['wallEdgeIndex'];
 
     return FurnitureItem(
       id: rawId is String && rawId.isNotEmpty ? rawId : IdGenerator.next(),
@@ -420,6 +505,7 @@ class FurnitureItem {
           ? rawOpening as String
           : null,
       model: FurnitureModel.fromJson(json['model']),
+      wallEdgeIndex: rawEdge is int && rawEdge >= 0 ? rawEdge : null,
     );
   }
 }

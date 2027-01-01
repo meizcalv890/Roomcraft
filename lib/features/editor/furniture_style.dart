@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'furniture_item.dart';
 
-enum FurnitureCategory { sleeping, seating, work, storage, dining, other }
+enum FurnitureCategory { sleeping, seating, work, storage, dining, wall, other }
 
 extension FurnitureTypeStyle on FurnitureType {
   IconData get icon {
@@ -35,6 +35,14 @@ extension FurnitureTypeStyle on FurnitureType {
         return Icons.kitchen_outlined;
       case FurnitureType.plant:
         return Icons.local_florist_outlined;
+      case FurnitureType.wallShelf:
+        return Icons.shelves;
+      case FurnitureType.wallCabinet:
+        return Icons.kitchen_outlined;
+      case FurnitureType.wallWindow:
+        return Icons.window_outlined;
+      case FurnitureType.wallDoor:
+        return Icons.door_front_door_outlined;
       case FurnitureType.custom:
         return Icons.category_outlined;
     }
@@ -70,6 +78,14 @@ extension FurnitureTypeStyle on FurnitureType {
         return const Color(0xFFC7D2D8);
       case FurnitureType.plant:
         return const Color(0xFFB5CBA8);
+      case FurnitureType.wallShelf:
+        return const Color(0xFFD8CCB8);
+      case FurnitureType.wallCabinet:
+        return const Color(0xFFCFC7BC);
+      case FurnitureType.wallWindow:
+        return const Color(0xFFBFD9E6);
+      case FurnitureType.wallDoor:
+        return const Color(0xFFD2C2AE);
       case FurnitureType.custom:
         return const Color(0xFFD0C7E8);
     }
@@ -95,6 +111,11 @@ extension FurnitureTypeStyle on FurnitureType {
       case FurnitureType.diningTable:
       case FurnitureType.coffeeTable:
         return FurnitureCategory.dining;
+      case FurnitureType.wallShelf:
+      case FurnitureType.wallCabinet:
+      case FurnitureType.wallWindow:
+      case FurnitureType.wallDoor:
+        return FurnitureCategory.wall;
       case FurnitureType.rug:
       case FurnitureType.plant:
       case FurnitureType.custom:

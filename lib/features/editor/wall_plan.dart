@@ -3,15 +3,21 @@ import 'dart:ui' show Offset;
 
 import 'furniture_item.dart';
 import 'furniture_material.dart';
+import 'furniture_style.dart';
 import 'room_geometry.dart';
 import 'room_path.dart';
-import 'room_surface.dart';
 
 /// Awalan id untuk bentuk bayangan objek dinding di denah.
 const String wallFootprintPrefix = 'wall:';
 
 bool isWallFootprintId(String? id) =>
     id != null && id.startsWith(wallFootprintPrefix);
+
+/// Mengembalikan id furnitur dinding asli dari id bayangannya di denah.
+String? wallItemIdFromFootprint(String? id) =>
+    isWallFootprintId(id) ? id!.substring(wallFootprintPrefix.length) : id;
+
+double offsetDot(Offset a, Offset b) => a.dx * b.dx + a.dy * b.dy;
 
 /// Jejak objek dinding pada denah lantai, plus rentang ketinggiannya.
 class WallFootprint {
@@ -64,25 +70,43 @@ double _signedArea(List<Offset> pts) {
   return sum / 2;
 }
 
-/// Mengubah objek pada dinding yang tertaut ke sisi lurus denah menjadi
-/// bentuk di denah. Aturannya sama dengan tampilan 3D.
+/// Arah sepanjang sisi [edge] dari kiri ke kanan saat dilihat dari dalam ruangan.
+Offset wallRightDirection(RoomPath path, int edge) {
+  if (edge < 0 || edge >= path.length) return Offset.zero;
+
+  final a = path.p(edge);
+  final b = path.p(edge + 1);
+  final len = (b - a).distance;
+
+  if (len < 1) return Offset.zero;
+
+  final u = (b - a) / len;
+  final plan = [for (var i = 0; i < path.length; i++) path.p(i)];
+
+  return _signedArea(plan) < 0 ? -u : u;
+}
+
+/// Normal ke dalam ruangan pada sisi [edge].
+Offset wallInwardNormal(RoomPath path, int edge) {
+  final dir = wallRightDirection(path, edge);
+
+  return dir == Offset.zero ? Offset.zero : Offset(-dir.dy, dir.dx);
+}
+
+/// Mengubah furnitur dinding menjadi jejak di denah. Aturannya sama dengan
+/// tampilan 3D.
 List<WallFootprint> buildWallFootprints({
   required RoomPath path,
-  required List<RoomSurface> surfaces,
+  required List<FurnitureItem> items,
 }) {
   if (path.length < 3) return const [];
 
-  final plan = [for (var i = 0; i < path.length; i++) path.p(i)];
-  final area = _signedArea(plan);
   final result = <WallFootprint>[];
 
-  for (final surface in surfaces) {
-    final edge = surface.edgeIndex;
+  for (final item in items) {
+    final edge = item.wallEdgeIndex;
 
-    if (surface.kind != SurfaceKind.wall || edge < 0 || edge >= path.length) {
-      continue;
-    }
-
+    if (edge == null || edge < 0 || edge >= path.length) continue;
     if (path.arcOf(edge) != null) continue;
 
     final a = path.p(edge);
@@ -91,98 +115,128 @@ List<WallFootprint> buildWallFootprints({
 
     if (len < 1) continue;
 
-    final u = (b - a) / len;
+    final dir = wallRightDirection(path, edge);
+    final n = Offset(-dir.dy, dir.dx);
+    final start = offsetDot(dir, b - a) >= 0 ? a : b;
 
-    // Normal ke dalam ruangan.
-    var n = Offset(-u.dy, u.dx);
+    final x0 = item.xCm;
 
-    if (area < 0) n = -n;
+    if (x0 >= len) continue;
 
-    // Arah "kanan" bagi orang yang berdiri di dalam menghadap dinding.
-    final right = Offset(n.dy, -n.dx);
-    final forward = right.dx * u.dx + right.dy * u.dy > 0;
+    final x1 = math.min(item.rightCm, len);
 
-    final start = forward ? a : b;
-    final dir = forward ? u : -u;
+    if (x1 - x0 < 0.5) continue;
 
-    for (final item in surface.items) {
-      final x0 = item.xCm;
+    final bottom = math.max(0.0, item.elevationCm);
+    final top = bottom + item.effectiveLengthCm;
 
-      if (x0 >= len) continue;
+    final double depth;
 
-      final x1 = math.min(item.rightCm, len);
-
-      if (x1 - x0 < 0.5) continue;
-
-      final bottom = math.max(
-        0.0,
-        surface.heightCm - (item.yCm + item.effectiveLengthCm),
-      );
-      final top = bottom + item.effectiveLengthCm;
-
-      final double depth;
-
-      if (item.openingKind != null) {
-        depth = 2;
-      } else {
-        depth = item.heightCm > 0
-            ? item.heightCm.clamp(1.0, 100.0).toDouble()
-            : 5.0;
-      }
-
-      final p0 = start + dir * x0;
-      final p1 = start + dir * x1;
-      final polygon = [p0, p1, p1 + n * depth, p0 + n * depth];
-
-      var minX = double.infinity;
-      var minY = double.infinity;
-      var maxX = -double.infinity;
-      var maxY = -double.infinity;
-
-      for (final p in polygon) {
-        minX = math.min(minX, p.dx);
-        minY = math.min(minY, p.dy);
-        maxX = math.max(maxX, p.dx);
-        maxY = math.max(maxY, p.dy);
-      }
-
-      final w = math.max(0.5, maxX - minX);
-      final h = math.max(0.5, maxY - minY);
-
-      final ghost = FurnitureItem(
-        id: '$wallFootprintPrefix${surface.id}:${item.id}',
-        type: FurnitureType.custom,
-        xCm: minX,
-        yCm: minY,
-        widthCm: w,
-        lengthCm: h,
-        shape: FurnitureShape.polygon,
-        customPoints: [
-          for (final p in polygon)
-            RoomPoint((p.dx - minX) / w, (p.dy - minY) / h),
-        ],
-        customName: item.displayName,
-        material: item.material,
-      );
-
-      result.add(
-        WallFootprint(
-          item: ghost,
-          polygon: polygon,
-          bottomCm: bottom,
-          topCm: top,
-          label: item.displayName,
-        ),
-      );
+    if (item.openingKind != null) {
+      depth = 2;
+    } else {
+      depth = item.heightCm > 0
+          ? item.heightCm.clamp(1.0, 100.0).toDouble()
+          : 5.0;
     }
+
+    final p0 = start + dir * x0;
+    final p1 = start + dir * x1;
+    final polygon = [p0, p1, p1 + n * depth, p0 + n * depth];
+
+    var minX = double.infinity;
+    var minY = double.infinity;
+    var maxX = -double.infinity;
+    var maxY = -double.infinity;
+
+    for (final p in polygon) {
+      minX = math.min(minX, p.dx);
+      minY = math.min(minY, p.dy);
+      maxX = math.max(maxX, p.dx);
+      maxY = math.max(maxY, p.dy);
+    }
+
+    final w = math.max(0.5, maxX - minX);
+    final h = math.max(0.5, maxY - minY);
+
+    final ghost = FurnitureItem(
+      id: '$wallFootprintPrefix${item.id}',
+      type: FurnitureType.custom,
+      xCm: minX,
+      yCm: minY,
+      widthCm: w,
+      lengthCm: h,
+      shape: FurnitureShape.polygon,
+      customPoints: [
+        for (final p in polygon)
+          RoomPoint((p.dx - minX) / w, (p.dy - minY) / h),
+      ],
+      customName: item.displayName,
+      material: item.material,
+    );
+
+    result.add(
+      WallFootprint(
+        item: ghost,
+        polygon: polygon,
+        bottomCm: bottom,
+        topCm: top,
+        label: item.displayName,
+      ),
+    );
   }
 
   return result;
 }
 
+bool _verticalOverlap(double aBottom, double aTop, double bBottom, double bTop) =>
+    aBottom < bTop && aTop > bBottom;
+
+({List<Offset> polygon, double bottom, double top})? _itemBounds3D(
+  FurnitureItem item,
+  RoomPath path,
+) {
+  if (item.isWallFurniture) {
+    final prints = buildWallFootprints(path: path, items: [item]);
+    if (prints.isEmpty) return null;
+    final fp = prints.first;
+    return (polygon: fp.polygon, bottom: fp.bottomCm, top: fp.topCm);
+  }
+
+  final bottom = math.max(0.0, item.elevationCm);
+  return (
+    polygon: floorPolygon(item),
+    bottom: bottom,
+    top: bottom + item.effectiveHeightCm,
+  );
+}
+
+/// Apakah dua furnitur (lantai atau dinding) saling bersentuhan secara fisik 3D.
+bool itemsCollide3D(FurnitureItem a, FurnitureItem b, RoomPath path) {
+  if (!a.isWallFurniture &&
+      !b.isWallFurniture &&
+      (a.type.allowsFloorOverlap || b.type.allowsFloorOverlap)) {
+    return false;
+  }
+
+  final boundsA = _itemBounds3D(a, path);
+  final boundsB = _itemBounds3D(b, path);
+  if (boundsA == null || boundsB == null) return false;
+
+  if (!_verticalOverlap(
+    boundsA.bottom,
+    boundsA.top,
+    boundsB.bottom,
+    boundsB.top,
+  )) {
+    return false;
+  }
+
+  return polygonsOverlap(boundsA.polygon, boundsB.polygon);
+}
+
 /// Objek dinding yang benar-benar bersentuhan dengan furnitur lantai:
-/// jejaknya tumpang tindih di denah DAN furnitur lantai cukup tinggi untuk
-/// mencapai bagian bawah objek dinding.
+/// jejaknya tumpang tindih di denah DAN rentang ketinggiannya bersentuhan.
 List<WallHit> findWallHits(
   List<WallFootprint> walls,
   List<FurnitureItem> floorItems,
@@ -191,8 +245,17 @@ List<WallHit> findWallHits(
 
   for (final wall in walls) {
     for (final floor in floorItems) {
-      // Furnitur lantai lebih rendah dari bawah objek dinding: lewat di bawah.
-      if (floor.effectiveHeightCm <= wall.bottomCm) continue;
+      final floorBottom = math.max(0.0, floor.elevationCm);
+      final floorTop = floorBottom + floor.effectiveHeightCm;
+
+      if (!_verticalOverlap(
+        floorBottom,
+        floorTop,
+        wall.bottomCm,
+        wall.topCm,
+      )) {
+        continue;
+      }
 
       if (polygonsOverlap(wall.polygon, floorPolygon(floor))) {
         hits.add(WallHit(wall: wall, floor: floor));

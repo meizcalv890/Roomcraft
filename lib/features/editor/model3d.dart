@@ -228,6 +228,14 @@ class RawMesh {
 const String parseUnsupported = 'unsupported';
 const String parseEmpty = 'empty';
 const String parseInvalid = 'invalid';
+const String parseTooComplex = 'too_complex';
+
+/// Batas segitiga saat membaca berkas, sebelum alokasi jaring mentah.
+/// Mencegah berkas besar (hingga batas ukuran 40 MB) menghabiskan memori
+/// atau membekukan aplikasi sebelum penyederhanaan sempat berjalan.
+const int parseMaxTriangles = 120000;
+
+class _TooComplex implements Exception {}
 
 class ParseResult {
   const ParseResult.ok(RawMesh this.mesh) : error = null;
@@ -237,7 +245,7 @@ class ParseResult {
   final String? error;
 }
 
-RawMesh parseObj(String text) {
+RawMesh parseObj(String text, {int maxTriangles = parseMaxTriangles}) {
   final verts = <double>[];
   final groups = <RawGroup>[];
 
@@ -245,6 +253,7 @@ RawMesh parseObj(String text) {
   groups.add(current);
 
   var vCount = 0;
+  var triCount = 0;
   final space = RegExp(r'\s+');
 
   for (final rawLine in const LineSplitter().convert(text)) {
@@ -271,7 +280,7 @@ RawMesh parseObj(String text) {
           z.isFinite;
 
       verts.addAll(ok ? [x, y, z] : [0.0, 0.0, 0.0]);
-      vCount++;
+      if (++vCount > maxTriangles * 3) throw _TooComplex();
     } else if (tag == 'f') {
       final idx = <int>[];
 
@@ -295,6 +304,7 @@ RawMesh parseObj(String text) {
 
       for (var i = 1; i + 1 < idx.length; i++) {
         current.indices.addAll([idx[0], idx[i], idx[i + 1]]);
+        if (++triCount > maxTriangles) throw _TooComplex();
       }
     } else if (tag == 'o' || tag == 'g') {
       final name = parts.length > 1 ? parts.sublist(1).join(' ') : 'part';
@@ -319,9 +329,11 @@ bool _isBinaryStl(Uint8List b) {
   return 84 + count * 50 == b.length;
 }
 
-RawMesh parseStlBinary(Uint8List b) {
+RawMesh parseStlBinary(Uint8List b, {int maxTriangles = parseMaxTriangles}) {
   final data = ByteData.sublistView(b);
   final count = data.getUint32(80, Endian.little);
+
+  if (count > maxTriangles) throw _TooComplex();
 
   final verts = <double>[];
   final group = RawGroup('model');
@@ -346,11 +358,14 @@ RawMesh parseStlBinary(Uint8List b) {
   return RawMesh(verts, [group]);
 }
 
-RawMesh parseStlAscii(String text) {
+RawMesh parseStlAscii(String text, {int maxTriangles = parseMaxTriangles}) {
   final verts = <double>[];
   final re = RegExp(r'vertex\s+(\S+)\s+(\S+)\s+(\S+)');
+  var triCount = 0;
 
   for (final m in re.allMatches(text)) {
+    if (++triCount > maxTriangles) throw _TooComplex();
+
     for (var i = 1; i <= 3; i++) {
       final v = double.tryParse(m.group(i)!);
 
@@ -425,6 +440,8 @@ ParseResult parseModelData({Uint8List? bytes, String? text}) {
     if (mesh.triangleCount == 0) return const ParseResult.fail(parseEmpty);
 
     return ParseResult.ok(mesh);
+  } on _TooComplex {
+    return const ParseResult.fail(parseTooComplex);
   } catch (_) {
     return const ParseResult.fail(parseInvalid);
   }
@@ -647,6 +664,10 @@ BuiltModel? buildModel(
   final ex = maxX - minX;
   final ey = maxY - minY;
   final ez = maxZ - minZ;
+
+  // Koordinat finite yang sangat jauh bisa melimpahkan rentang menjadi
+  // Infinity, lalu normalisasi menghasilkan NaN dan merusak pengelompokan.
+  if (!ex.isFinite || !ey.isFinite || !ez.isFinite) return null;
 
   final sx = ex > 1e-9 ? 1 / ex : 0.0;
   final sy = ey > 1e-9 ? 1 / ey : 0.0;

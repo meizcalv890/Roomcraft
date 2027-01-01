@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'furniture_item.dart';
 import 'room_geometry.dart';
 import 'room_path.dart';
-import 'room_surface.dart';
 
 double _readDimension(Object? value, double fallback) {
   if (value is num && value.isFinite && value > 0) return value.toDouble();
@@ -22,7 +21,6 @@ class RoomProjectDraft {
     this.roomShape = RoomShape.rectangle,
     this.roomPoints = const [],
     this.roomPath,
-    this.surfaces = const [],
   });
 
   final String id;
@@ -45,10 +43,6 @@ class RoomProjectDraft {
   /// Bentuk bebas (sisi lurus dan busur). Jika ada, ini yang dipakai
   /// dan mengalahkan [roomShape] serta [roomPoints].
   final RoomPath? roomPath;
-
-  /// Dinding dan profil bebas, masing-masing dengan ukuran, grid,
-  /// satuan, dan objeknya sendiri.
-  final List<RoomSurface> surfaces;
 
   List<RoomPoint> get effectiveRoomPoints {
     final path = roomPath;
@@ -80,7 +74,10 @@ class RoomProjectDraft {
   RoomProjectDraft withFurnitureFitted() {
     return copyWith(
       furniture: furniture
-          .map((item) => item.fittedTo(widthCm, lengthCm))
+          .map(
+            (item) =>
+                item.isWallFurniture ? item : item.fittedTo(widthCm, lengthCm),
+          )
           .toList(),
     );
   }
@@ -95,13 +92,13 @@ class RoomProjectDraft {
     final w = math.max(1.0, b.width);
     final l = math.max(1.0, b.height);
 
-    final moved = furniture
-        .map(
-          (item) => item
-              .copyWith(xCm: item.xCm - b.minX, yCm: item.yCm - b.minY)
-              .fittedTo(w, l),
-        )
-        .toList();
+    final moved = furniture.map((item) {
+      if (item.isWallFurniture) return item;
+
+      return item
+          .copyWith(xCm: item.xCm - b.minX, yCm: item.yCm - b.minY)
+          .fittedTo(w, l);
+    }).toList();
 
     return RoomProjectDraft(
       id: id,
@@ -114,7 +111,6 @@ class RoomProjectDraft {
       roomShape: RoomShape.polygon,
       roomPoints: shifted.toPolygon(stepDeg: 3),
       roomPath: shifted,
-      surfaces: surfaces,
     );
   }
 
@@ -130,7 +126,6 @@ class RoomProjectDraft {
     List<RoomPoint>? roomPoints,
     RoomPath? roomPath,
     bool clearRoomPath = false,
-    List<RoomSurface>? surfaces,
   }) {
     return RoomProjectDraft(
       id: id ?? this.id,
@@ -143,7 +138,6 @@ class RoomProjectDraft {
       roomShape: roomShape ?? this.roomShape,
       roomPoints: roomPoints ?? this.roomPoints,
       roomPath: clearRoomPath ? null : (roomPath ?? this.roomPath),
-      surfaces: surfaces ?? this.surfaces,
     );
   }
 
@@ -158,7 +152,6 @@ class RoomProjectDraft {
       'roomPoints': effectiveRoomPoints.map((point) => point.toJson()).toList(),
       'roomPath': roomPath?.toJson(),
       'furniture': furniture.map((item) => item.toJson()).toList(),
-      'surfaces': surfaces.map((surface) => surface.toJson()).toList(),
       'updatedAt': updatedAt?.toIso8601String(),
     };
   }
@@ -181,12 +174,27 @@ class RoomProjectDraft {
         .map((item) => FurnitureItem.fromJson(Map<String, dynamic>.from(item)))
         .toList();
 
-    final surfaces = (json['surfaces'] as List<dynamic>? ?? [])
-        .whereType<Map>()
-        .map(
-          (surface) => RoomSurface.fromJson(Map<String, dynamic>.from(surface)),
-        )
-        .toList();
+    // Proyek lama menyimpan objek dinding di 'surfaces'; pindahkan ke daftar
+    // furnitur agar tidak hilang saat fitur permukaan dihapus.
+    for (final raw
+        in (json['surfaces'] as List<dynamic>? ?? []).whereType<Map>()) {
+      final surface = Map<String, dynamic>.from(raw);
+      final edge = surface['edgeIndex'];
+      final height = RoomPath.fromJson(surface['path'])?.bounds.maxY ?? 250.0;
+
+      if (edge is! int || edge < 0) continue;
+
+      for (final rawItem
+          in (surface['items'] as List<dynamic>? ?? []).whereType<Map>()) {
+        final item = FurnitureItem.fromJson(Map<String, dynamic>.from(rawItem));
+        final bottom = math.max(
+          0.0,
+          height - (item.yCm + item.effectiveLengthCm),
+        );
+
+        furniture.add(item.copyWith(wallEdgeIndex: edge, elevationCm: bottom));
+      }
+    }
 
     final rawName = json['name'];
     final name = rawName is String && rawName.trim().isNotEmpty
@@ -224,7 +232,6 @@ class RoomProjectDraft {
       roomShape: shape,
       roomPoints: points,
       roomPath: path,
-      surfaces: surfaces,
     );
   }
 }
