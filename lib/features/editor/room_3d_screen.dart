@@ -567,6 +567,8 @@ class Room3DView extends StatefulWidget {
     this.compact = false,
   });
 
+  static const double defaultWallHeight = _defaultWallHeight;
+
   final RoomProjectDraft project;
 
   /// Furnitur terkini di editor (bisa lebih baru daripada yang tersimpan).
@@ -574,7 +576,8 @@ class Room3DView extends StatefulWidget {
 
   final String? selectedId;
   final ValueChanged<String?>? onSelect;
-  final void Function(String id, double dxCm, double dyCm)? onMove;
+  final void Function(String id, double dxCm, double dyCm, [double dElevCm])?
+  onMove;
   final VoidCallback? onMoveEnd;
 
   /// Mode ringkas untuk disematkan di editor: tanpa slider tinggi dinding.
@@ -681,19 +684,20 @@ class Room3DViewState extends State<Room3DView> {
   String? _hitTest(Offset point, Size size) {
     final cam = _camera(size);
 
-    final order = <_ItemModel>[
-      ..._scene.items,
-      for (final wall in _scene.wallItems)
-        if (!_showWalls ||
-            wall.hostNormal == null ||
-            wall.hostPoint == null ||
-            wall.hostNormal!.dot(cam.pos - wall.hostPoint!) > 0)
-          wall,
-    ]
-      ..sort(
-        (a, b) =>
-            (cam.pos - a.center).length.compareTo((cam.pos - b.center).length),
-      );
+    final order =
+        <_ItemModel>[
+          ..._scene.items,
+          for (final wall in _scene.wallItems)
+            if (!_showWalls ||
+                wall.hostNormal == null ||
+                wall.hostPoint == null ||
+                wall.hostNormal!.dot(cam.pos - wall.hostPoint!) > 0)
+              wall,
+        ]..sort(
+          (a, b) => (cam.pos - a.center).length.compareTo(
+            (cam.pos - b.center).length,
+          ),
+        );
 
     for (final item in order) {
       final id = item.id;
@@ -755,6 +759,18 @@ class Room3DViewState extends State<Room3DView> {
       final cmPerPixel = _distance / cam.focal;
       final dx = details.focalPointDelta.dx;
       final dy = details.focalPointDelta.dy;
+      final item = widget.items.where((e) => e.id == dragId).firstOrNull;
+
+      if (item != null && item.isWallFurniture) {
+        // Geser horizontal sepanjang dinding; naik/turun = elevasi.
+        widget.onMove?.call(
+          dragId,
+          dx * cmPerPixel,
+          dy * cmPerPixel,
+          -dy * cmPerPixel,
+        );
+        return;
+      }
 
       // Geser vertikal mengikuti arah lantai menjauhi/mendekati kamera.
       final away = _V3(-math.sin(_yaw), 0, -math.cos(_yaw));
@@ -1009,12 +1025,11 @@ class _ScenePainter extends CustomPainter {
       }
     }
 
-    final items =
-        <_ItemModel>[...scene.items, ...scene.wallItems]..sort(
-          (a, b) => (cam.pos - b.center).length.compareTo(
-            (cam.pos - a.center).length,
-          ),
-        );
+    final items = <_ItemModel>[...scene.items, ...scene.wallItems]
+      ..sort(
+        (a, b) =>
+            (cam.pos - b.center).length.compareTo((cam.pos - a.center).length),
+      );
 
     for (final item in items) {
       final host = item.hostNormal;

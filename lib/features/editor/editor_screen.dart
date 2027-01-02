@@ -578,7 +578,7 @@ class _EditorScreenState extends State<EditorScreen>
       );
   }
 
-  void _moveFurniture(String id, double dx, double dy) {
+  void _moveFurniture(String id, double dx, double dy, [double dElevCm = 0]) {
     final index = _items.indexWhere((item) => item.id == id);
     if (index == -1) return;
 
@@ -589,22 +589,45 @@ class _EditorScreenState extends State<EditorScreen>
       final edge = item.wallEdgeIndex!;
 
       if (edge >= 0 && edge < path.length && path.arcOf(edge) == null) {
-        final len = (path.p(edge + 1) - path.p(edge)).distance.toDouble();
-        final dir = wallRightDirection(path, edge);
-        final delta = offsetDot(Offset(dx, dy), dir);
-        final maxX = math.max(0.0, len - item.effectiveWidthCm).toDouble();
-
         if (_dragId != id) {
           _dragId = id;
           _dragRawX = item.xCm;
+          _dragRawY = item.elevationCm;
           _dragStartX = item.xCm;
+          _dragStartY = item.elevationCm;
         }
 
-        _dragRawX = (_dragRawX + delta).clamp(0.0, maxX).toDouble();
-        final x = _snap(_dragRawX).clamp(0.0, maxX).toDouble();
+        var next = item;
 
-        setState(() => _items[index] = item.copyWith(xCm: x));
-        _scheduleSave();
+        // Vertikal (dari 3D): ubah elevasi.
+        if (dElevCm != 0) {
+          // shortcut: batas pakai tinggi dinding default, slider tinggi 3D belum
+          // disimpan ke proyek — naikkan bila tinggi dinding per-proyek ada.
+          final maxY = math
+              .max(0.0, Room3DView.defaultWallHeight - item.effectiveLengthCm)
+              .toDouble();
+          _dragRawY = (_dragRawY + dElevCm).clamp(0.0, maxY).toDouble();
+          next = next.copyWith(
+            elevationCm: _snap(_dragRawY).clamp(0.0, maxY).toDouble(),
+          );
+        }
+
+        // Horizontal sepanjang dinding (2D/3D).
+        if (dx != 0 || dy != 0) {
+          final len = (path.p(edge + 1) - path.p(edge)).distance.toDouble();
+          final dir = wallRightDirection(path, edge);
+          final delta = offsetDot(Offset(dx, dy), dir);
+          final maxX = math.max(0.0, len - item.effectiveWidthCm).toDouble();
+          _dragRawX = (_dragRawX + delta).clamp(0.0, maxX).toDouble();
+          next = next.copyWith(
+            xCm: _snap(_dragRawX).clamp(0.0, maxX).toDouble(),
+          );
+        }
+
+        if (next != item) {
+          setState(() => _items[index] = next);
+          _scheduleSave();
+        }
       }
 
       return;
